@@ -94,13 +94,22 @@ export default async function attachmentFilesSuite({ browser }) {
     await fresh.waitForTimeout(500);
     await fresh.keyboard.press("Escape");
   };
-  const embedFont = async (files) => {
-    const chooser = fresh.waitForEvent("filechooser");
-    await openMenu(fresh, "files");
-    await fresh.locator("#embed-font").click();
-    await (await chooser).setFiles(files);
-    await fresh.waitForTimeout(800);
-    await fresh.keyboard.press("Escape");
+  // 書体を丸ごと入れた文書(Issue #400 より前の作りで保存したもの)を開く。PC に無い書体なので、文書の中身で描く。
+  const openWithEmbeddedFonts = async (title, blocks, families) => {
+    const base64 = (await readFile(FONT_FIXTURE)).toString("base64");
+    const html = await fresh.evaluate(async ({ title, blocks, families, base64 }) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const fonts = [];
+      const attachments = [];
+      for (const [index, family] of families.entries()) {
+        const attachment = await window.SingleHtmlFormat.fileToAttachment(new File([bytes], "font-" + index + ".ttf", { type: "font/ttf" }), "att-font-" + index);
+        attachments.push(attachment);
+        fonts.push({ id: "font-" + index, family, attachmentId: attachment.id });
+      }
+      return window.SingleHtmlFormat.buildPortableHtml({ title, fonts, attachments, pages: [{ id: "P-" + title, title, blocks }] });
+    }, { title, blocks, families, base64 });
+    await openHtml(html, title);
+    await fresh.waitForTimeout(500);
   };
   const applyFont = async (needle, family) => {
     await fresh.locator("#blocks .block-content", { hasText: needle }).first().click();
@@ -141,10 +150,10 @@ export default async function attachmentFilesSuite({ browser }) {
     await fresh.waitForSelector("#blocks .block-content");
 
     // ---- 1) 印刷の枠に画像と埋め込みフォントが入る ----
+    await openWithEmbeddedFonts("Print", [{ id: "p1", type: "paragraph", text: "print" }], [FONT_FAMILY]);
     await fresh.locator("#blocks .block-content").first().click();
     await pasteImage("print-image.png");
     await fresh.locator('img[data-attachment-image][alt="print-image.png"]').waitFor({ state: "visible" });
-    await embedFont(FONT_FIXTURE);
     await fresh.keyboard.press("Control+p");
     await fresh.waitForFunction(() => window.__filesPrint, null, { timeout: 10000 }).catch(() => {});
     const printed = await fresh.evaluate(() => window.__filesPrint || null);
@@ -278,16 +287,11 @@ export default async function attachmentFilesSuite({ browser }) {
     result.filesOpenWithChunklessFileAttachmentCanSave = fileNoChunks.ok;
     result.filesBrokenAttachmentEvidence = { badBase64, noChunks, fileNoChunks };
 
-    // ---- 7) "," や総称名のファイル名の埋め込みフォントも効き、保存で残る ----
-    await openLiteral({ title: "Fonts", fonts: [], attachments: [], pages: [{ id: "PF", title: "Fonts", blocks: [
+    // ---- 7) 総称名に似た名前・空白を含む名前の埋め込みフォントも効き、保存で残る ----
+    await openWithEmbeddedFonts("Fonts", [
       { id: "f1", type: "paragraph", text: "comma sample" },
       { id: "f2", type: "paragraph", text: "serif sample" },
-    ] }] });
-    const fontBytes = await readFile(FONT_FIXTURE);
-    await embedFont([
-      { name: "Comma,Font.ttf", mimeType: "font/ttf", buffer: fontBytes },
-      { name: "serif.ttf", mimeType: "font/ttf", buffer: fontBytes },
-    ]);
+    ], ["Comma Font", "serif (埋め込み)"]);
     await applyFont("comma sample", "Comma Font");
     await applyFont("serif sample", "serif (埋め込み)");
     const fontFaces = await fresh.evaluate(() => [...document.querySelectorAll("#blocks .block-content [style]")].map((node) => getComputedStyle(node).fontFamily));

@@ -16,21 +16,23 @@ window.DocumentDiagram = (() => {
   // 線の端を図形から外へ出す長さ。曲がる線が図形に沿って走らないように。
   const STUB = 20;
 
-  // 色の名前は、塗り(薄い)と線(濃い)の組。編集画面の色の一覧と同じ表を使う。
-  const PALETTE = {
-    gray: { fill: "#F1EFE8", stroke: "#5F5E5A", text: "#2C2C2A" },
-    blue: { fill: "#E6F1FB", stroke: "#185FA5", text: "#0C447C" },
-    teal: { fill: "#E1F5EE", stroke: "#0F6E56", text: "#085041" },
-    green: { fill: "#EAF3DE", stroke: "#3B6D11", text: "#27500A" },
-    amber: { fill: "#FAEEDA", stroke: "#854F0B", text: "#633806" },
-    red: { fill: "#FCEBEB", stroke: "#A32D2D", text: "#791F1F" },
-    purple: { fill: "#EEEDFE", stroke: "#534AB7", text: "#3C3489" },
-    coral: { fill: "#FAECE7", stroke: "#993C1D", text: "#712B13" },
-    pink: { fill: "#FBEAF0", stroke: "#993556", text: "#72243E" },
-  };
+  // 色の名前と値は、本文の色の一覧(fmt.COLOR_PALETTE)をそのまま使う(ユーザー指示 2026-12-10「本文の色をマスターにして、作図の色を合わせてほしい」。Issue #368)。
+  // 塗りは本文の背景の色、文字の色は本文の文字の色。線は文字の色と同じ値にする(本文の文字の色は、線に使っても見分けがつく濃さのため)。
+  const PALETTE = Object.fromEntries(window.SingleHtmlFormat.COLOR_PALETTE.map((c) => [c.name, { fill: c.background, stroke: c.text, text: c.text }]));
+  // 本文に合わせる前の作図だけの名前。前に保存した図を、いちばん近い本文の色で描く。
+  const OLD_COLOR_NAMES = { amber: "yellow", coral: "orange" };
   const SHAPES = ["rect", "rounded", "ellipse", "diamond", "triangle", "hexagon", "parallelogram", "trapezoid", "cylinder", "person", "frame", "text",
     "terminator", "predefined", "document", "documents", "manual-input", "manual-op", "off-page", "loop-start", "loop-end", "delay", "display",
-    "stored-data", "internal-storage", "merge", "card"];
+    "stored-data", "internal-storage", "merge", "card", "image", "blur", "pen", "marker", "callout"];
+  // 画像は文書の添付を名前(添付の id)で指す。コードに画像のデータを書かない(コードを短いまま AI にも書かせやすくするため。ユーザー決定 2026-12-10。Issue #372)。
+  // 添付の id は HTML の属性に書く値なので、文書の添付と同じ形の文字だけ受け付ける(document-format.js の isSafeId)。
+  const isAttachmentId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+  // 文字を図形の中ではなく下に置く形。
+  const LABEL_BELOW = ["person", "image"];
+  // 形のほかに中身を持つ形。ほかの形に変えると中身が消えるので、形の変更の一覧には出さない。
+  const CONTENT_SHAPES = ["image", "blur", "pen", "marker", "callout"];
+  // 文字を形に合わせて折り返し・縮められる形(下に文字を添える形・枠・文字を持たない形を除く)。
+  const shrinksText = (shape) => !LABEL_BELOW.includes(shape) && !["frame", "blur", "pen", "marker"].includes(shape);
   const MARKERS = ["none", "arrow", "open", "triangle", "dot", "circle", "diamond", "diamond-open", "box", "bar"];
   const ROUTES = ["straight", "ortho", "elbow-h", "elbow-v", "curve"];
   const SIDES = ["top", "right", "bottom", "left"];
@@ -130,7 +132,8 @@ window.DocumentDiagram = (() => {
     if (v === null || v === "none") return "none";
     if (typeof v !== "string") return undefined;
     if (/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(v)) return v;
-    if (PALETTE[v]) return PALETTE[v][part];
+    const name = OLD_COLOR_NAMES[v] || v;
+    if (PALETTE[name]) return PALETTE[name][part];
     return undefined;
   }
 
@@ -138,14 +141,26 @@ window.DocumentDiagram = (() => {
   const BOX_FIELDS = {
     x: (v) => finite(v), y: (v) => finite(v), w: (v) => finite(v, 1), h: (v) => finite(v, 1),
     shape: (v) => (SHAPES.includes(v) ? v : undefined),
+    file: (v) => (isAttachmentId(v) ? v : undefined),
     fill: (v) => colorOf(v, "fill"), stroke: (v) => colorOf(v, "stroke"), color: (v) => colorOf(v, "text"),
     width: (v) => finite(v, 0, 40), dash: (v) => dashOf(v), size: (v) => finite(v, 4, 200),
     bold: (v) => (typeof v === "boolean" ? v : undefined), italic: (v) => (typeof v === "boolean" ? v : undefined),
+    // 取り消し線(ユーザー指示 2026-12-12)。
+    strike: (v) => (typeof v === "boolean" ? v : undefined),
     align: (v) => (["left", "center", "right"].includes(v) ? v : undefined),
     valign: (v) => (["top", "middle", "bottom"].includes(v) ? v : undefined),
     overflow: (v) => (typeof v === "boolean" ? v : undefined),
     round: (v) => finite(v, 0, 500), rotate: (v) => finite(v, -360, 360), opacity: (v) => finite(v, 0, 1),
     cls: (v) => (typeof v === "string" ? v : undefined),
+    group: (v) => groupOf(v),
+    crop: (v) => cropOf(v),
+    path: (v) => penPathOf(v),
+    // 引き出し線(文字・水平な線・矢印の1組)。leader は水平な線の付き方(under: 文字の下、side: 文字の横)、to は矢印の先、end は矢印の先の形。
+    leader: (v) => (["under", "side"].includes(v) ? v : undefined),
+    // 引き出し線の文字を四角で囲む(枠は引き出し線と同じ色・太さ・種類)。
+    boxed: (v) => (typeof v === "boolean" ? v : undefined),
+    to: (v) => calloutEndOf(v),
+    end: (v) => (MARKERS.includes(v) ? v : undefined),
   };
   const LINE_FIELDS = {
     route: (v) => (ROUTES.includes(v) ? v : undefined),
@@ -160,7 +175,46 @@ window.DocumentDiagram = (() => {
     bundle: (v) => (typeof v === "string" ? v : undefined),
     jump: (v) => (["arc", "gap", "none"].includes(v) ? v : undefined),
     cls: (v) => (typeof v === "string" ? v : undefined),
+    group: (v) => groupOf(v),
   };
+
+  // グループは外側から並べた名前の列(入れ子。Issue #366)。1段なら名前1つの文字でも書ける。
+  const MAX_GROUP_DEPTH = 16;
+  function groupOf(v) {
+    const names = typeof v === "string" ? [v] : Array.isArray(v) ? v : null;
+    if (!names || !names.length || names.length > MAX_GROUP_DEPTH || !names.every((name) => typeof name === "string" && name)) return undefined;
+    return names.slice();
+  }
+
+  // 画像の切り抜き: 元の画像の中の範囲を、幅・高さを 1 とした割合 (x, y, w, h) で持つ。画像の画素数を知らなくても描け、
+  // 画像を差し替えても同じ所を指す。図形の x・y・w・h は切り抜いた範囲が載る枠(PowerPoint のトリミングと同じ形)。
+  function cropOf(v) {
+    const list = v && Array.isArray(v.point) ? v.point : Array.isArray(v) ? v : null;
+    if (!list || list.length !== 4 || !list.every((k) => typeof k === "number" && Number.isFinite(k))) return undefined;
+    const [x, y, w, h] = list.map((k) => Math.round(Math.min(1, Math.max(0, k)) * 10000) / 10000);
+    if (w < 0.001 || h < 0.001 || x + w > 1.0001 || y + h > 1.0001) return undefined;
+    return [x, y, w, h];
+  }
+
+  // 手描きの線(蛍光ペン): 点の並びを、図形の枠の幅・高さを 1 とした割合で持つ。枠を動かす・大きさを変える・回す・グループにするのが、
+  // ほかの図形と同じ仕組みでそのまま効くように(線の命令にすると、端をつなぐ前提の作りと合わない)。
+  const MAX_PEN_POINTS = 2000;
+  function penPathOf(v) {
+    if (!Array.isArray(v) || v.length < 2 || v.length > MAX_PEN_POINTS || !v.every(isPoint)) return undefined;
+    return v.map((p) => ({ x: Math.round(Math.min(1, Math.max(0, p.point[0])) * 1000) / 1000, y: Math.round(Math.min(1, Math.max(0, p.point[1])) * 1000) / 1000 }));
+  }
+
+  // 引き出し線の矢印の先: (x, y) か、図形の名前(線の端と同じ書き方 "id"・"id.side"・"id.side@割合")。
+  function calloutEndOf(raw) {
+    if (isPoint(raw)) return { point: pointOf(raw) };
+    if (typeof raw !== "string") return undefined;
+    const m = /^([^.@]+)(?:\.(top|right|bottom|left))?(?:@(\d+(?:\.\d+)?))?$/.exec(raw);
+    if (!m) return undefined;
+    const end = { id: m[1] };
+    if (m[2]) end.side = m[2];
+    if (m[3] !== undefined) end.at = Math.min(1, Math.max(0, Number(m[3])));
+    return end;
+  }
 
   function dashOf(v) {
     if (v === true) return "6 4";
@@ -225,7 +279,10 @@ window.DocumentDiagram = (() => {
       if (name === "style") {
         if (typeof args[0] !== "string") { problems.push({ line, message: "style の名前がありません" }); return; }
         const style = {};
-        readFields(kw, { ...BOX_FIELDS, ...LINE_FIELDS }, style, problems, line);
+        // グループは図形ごとのまとまりなので、見た目をそろえる style には書けない(書けると cls を付けた図形が知らないうちに1つのグループになる)。
+        const { group, ...look } = kw;
+        if (group !== undefined) problems.push({ line, message: "style には group を書けません" });
+        readFields(look, { ...BOX_FIELDS, ...LINE_FIELDS }, style, problems, line);
         model.styles[args[0]] = style;
         return;
       }
@@ -239,6 +296,9 @@ window.DocumentDiagram = (() => {
         if (typeof rest[0] === "string") item.text = rest[0];
         if (name === "text") item.shape = "text";
         readFields(kw, BOX_FIELDS, item, problems, line);
+        // 蛍光ペン(marker)の色の名前は、本文の背景の色(明るい色)で描く(文字の色は濃く、重ねると下の文字が読めない)。ふつうのペン(pen)は線と同じ文字の色。
+        const penColor = item.shape === "marker" && typeof kw.stroke === "string" ? PALETTE[OLD_COLOR_NAMES[kw.stroke] || kw.stroke] : null;
+        if (penColor) item.stroke = penColor.fill;
         if (!item.id) item.id = freshId(name === "text" ? "t" : "b");
         if (ids.has(item.id)) problems.push({ line, message: "名前「" + item.id + "」が2回使われています" });
         ids.add(item.id);
@@ -316,6 +376,7 @@ window.DocumentDiagram = (() => {
     frame: { outline: rectOutline },
     text: { outline: rectOutline },
     person: { outline: rectOutline },
+    image: { outline: rectOutline },
     ellipse: { outline: (w, h) => arcPoints(w / 2, h / 2, w / 2, h / 2, 0, 360, 48) },
     diamond: { outline: (w, h) => [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]] },
     triangle: { outline: (w, h) => [[w / 2, 0], [w, h], [0, h]] },
@@ -396,7 +457,100 @@ window.DocumentDiagram = (() => {
     return dy >= 0 ? ["bottom", "top"] : ["top", "bottom"];
   }
 
+  // 線の端を吸い付かせる点(Issue #367)。角・辺の真ん中・辺の 1/4 と 3/4。どれも辺と割合(side・at)で表すので、図形の大きさを変えても辺に対する割合を保つ。
+  // 角は PowerPoint の結合点に合わせる(ユーザー指示 2026-12-09「機能は PowerPoint を参考に」): 頂点のある形はその頂点、
+  // 楕円のように頂点の無い形は、中心から外枠の四角の角へ向かう線が縁に当たる点(楕円なら斜め 45° の4点)。
+  const CORNER_TURN = 0.5;
+  function snapPoints(b) {
+    const out = [];
+    const seen = new Set();
+    const add = (kind, side, at) => {
+      const p = sidePoint(b, side, at);
+      const key = Math.round(p.x * 10) + "," + Math.round(p.y * 10);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ kind, side, at, x: p.x, y: p.y });
+    };
+    for (const p of cornersOf(b)) {
+      const end = sideAtOf(b, p);
+      if (end) add("corner", end.side, end.at);
+    }
+    for (const side of SIDES) add("mid", side, 0.5);
+    for (const side of SIDES) for (const at of [0.25, 0.75]) add("quarter", side, at);
+    return out;
+  }
+
+  // 輪郭の上で向きが大きく変わる点(半径の大きな弧を細かく刻んだ点は角にしない)。無ければ、中心から外枠の角へ向かって縁に当たる点。
+  function cornersOf(b) {
+    const poly = outlineOf(b);
+    const sharp = poly.filter((p, i) => {
+      const a = poly[(i + poly.length - 1) % poly.length], c = poly[(i + 1) % poly.length];
+      const u = { x: p.x - a.x, y: p.y - a.y }, v = { x: c.x - p.x, y: c.y - p.y };
+      const lu = Math.hypot(u.x, u.y), lv = Math.hypot(v.x, v.y);
+      if (lu < 1e-6 || lv < 1e-6) return false;
+      const turn = Math.acos(Math.max(-1, Math.min(1, (u.x * v.x + u.y * v.y) / (lu * lv))));
+      return turn >= CORNER_TURN;
+    });
+    if (sharp.length) return sharp;
+    return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([x, y]) => boundaryToward(b, { x, y }));
+  }
+
+  // point にいちばん近い輪郭の上の点と、その辺と割合。楕円の斜めの縁のように、外枠の四角の辺から離れた縁にも付けられるようにする。
+  function outlinePointNear(b, point) {
+    const poly = outlineOf(b);
+    let best = null;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], c = poly[(i + 1) % poly.length];
+      const ex = c.x - a.x, ey = c.y - a.y;
+      const len2 = ex * ex + ey * ey || 1;
+      const t = Math.max(0, Math.min(1, ((point.x - a.x) * ex + (point.y - a.y) * ey) / len2));
+      const q = { x: a.x + ex * t, y: a.y + ey * t };
+      const d = Math.hypot(q.x - point.x, q.y - point.y);
+      if (!best || d < best.d) best = { ...q, d };
+    }
+    const end = best && sideAtOf(b, best);
+    return end ? { ...end, x: best.x, y: best.y, d: best.d } : null;
+  }
+
+  // 輪郭の上の点を、辺と割合(sidePoint でその点に戻るもの)で表す。線はその辺の向きに出入りするので、中心から見てその点の向きに近い辺を先に試す
+  // (ひし形の右の頂点を「上の辺の右端」にすると、線が上へ出てしまう)。
+  function sideAtOf(b, p) {
+    const c = center(b);
+    const ux = (p.x - c.x) / (b.w || 1), uy = (p.y - c.y) / (b.h || 1);
+    const order = [...SIDES].sort((s, t) => (DIR[t].x * ux + DIR[t].y * uy) - (DIR[s].x * ux + DIR[s].y * uy));
+    for (const side of order) {
+      const horizontal = side === "top" || side === "bottom";
+      const at = Math.min(1, Math.max(0, horizontal ? (p.x - b.x) / (b.w || 1) : (p.y - b.y) / (b.h || 1)));
+      const q = sidePoint(b, side, at);
+      if (Math.hypot(q.x - p.x, q.y - p.y) < 0.5) return { side, at: Math.round(at * 1000) / 1000 };
+    }
+    return null;
+  }
+
   // 図形の輪郭の上で、中心から point へ向かう線が交わる点(直線の経路で、辺の真ん中ではなく形に当てる)。
+  // ---- 引き出し線 ----
+  // 文字の枠(x・y・w・h)に水平な線を付け、矢印の先(to)の側の端から矢印を引く(ユーザー指示 2026-12-11「矢印の先に説明を入れることが多く、
+  // 矢印と文字がいつも1組になる。文字の下か横に水平な線があり、その線が矢印につながる形をプリセットでほしい」)。
+  // 返すのは、水平な線の両端・矢印が出る角(joint)・矢印の先(target)。矢印の先の図形が無いときは target を null にする。
+  const CALLOUT_SHELF = 40;
+  function calloutGeometry(b, boxes) {
+    const side = b.leader === "side";
+    const y = side ? b.y + b.h / 2 : b.y + b.h;
+    const to = b.to || {};
+    const tb = to.id ? boxes.get(to.id) : null;
+    const hint = to.point || (tb ? center(tb) : { x: b.x - CALLOUT_SHELF, y });
+    const left = hint.x < b.x + b.w / 2;
+    const shelf = side
+      // 横の線は文字の枠の縁まで引く(すき間を空けると、四角で囲んだときに線と四角が離れて見えた。ユーザー指摘 2026-12-11)。
+      ? (left ? [{ x: b.x - CALLOUT_SHELF, y }, { x: b.x, y }] : [{ x: b.x + b.w + CALLOUT_SHELF, y }, { x: b.x + b.w, y }])
+      : (left ? [{ x: b.x, y }, { x: b.x + b.w, y }] : [{ x: b.x + b.w, y }, { x: b.x, y }]);
+    const joint = shelf[0];
+    let target = null;
+    if (to.point) target = to.point;
+    else if (tb) target = to.side ? sidePoint(tb, to.side, to.at ?? 0.5) : boundaryToward(tb, joint);
+    return { shelf, joint, target };
+  }
+
   function boundaryToward(b, toward) {
     const c = center(b);
     const dx = toward.x - c.x, dy = toward.y - c.y;
@@ -422,7 +576,7 @@ window.DocumentDiagram = (() => {
   }
 
   // 水平・垂直に曲がる経路。出る向きに STUB だけ出て、間を真ん中で曲がってつなぐ。shift は真ん中の曲がりのずれ(P27: 自動の経路からのずれで覚える)。
-  function orthoPath(p0, d0, p1, d1, shift, mid) {
+  function orthoPath(p0, d0, p1, d1, shift, mid, avoid = []) {
     const s0 = { x: p0.x + d0.x * STUB, y: p0.y + d0.y * STUB };
     const s1 = { x: p1.x + d1.x * STUB, y: p1.y + d1.y * STUB };
     const off = shift?.[0] || 0;
@@ -446,7 +600,45 @@ window.DocumentDiagram = (() => {
       const mx = (s0.x + s1.x) / 2 + off;
       points = [p0, s0, { x: mx, y: s0.y }, { x: mx, y: s1.y }, s1, p1];
     }
-    return simplify(points);
+    if (!avoid.length || !crossesBoxes(points, avoid)) return simplify(points);
+    return simplify(detourAround(p0, s0, s1, p1, avoid) || points);
+  }
+
+  // 自動の経路が、つないだ図形の中を突き抜けるときの回り道(上の辺から出て下の方の図形へ行く線が、出た図形を縦に貫いていた)。
+  // 図形の外の縦・横の通り道を組み合わせた候補から、図形を通らず、曲がりが少なく短いものを選ぶ。
+  function detourAround(p0, s0, s1, p1, boxes) {
+    const xs = [s0.x, s1.x, (s0.x + s1.x) / 2, ...boxes.flatMap((b) => [b.x - STUB, b.x + b.w + STUB])];
+    const ys = [s0.y, s1.y, (s0.y + s1.y) / 2, ...boxes.flatMap((b) => [b.y - STUB, b.y + b.h + STUB])];
+    const candidates = [];
+    for (const x of xs) candidates.push([p0, s0, { x, y: s0.y }, { x, y: s1.y }, s1, p1]);
+    for (const y of ys) candidates.push([p0, s0, { x: s0.x, y }, { x: s1.x, y }, s1, p1]);
+    for (const x of xs) for (const y of ys) {
+      candidates.push([p0, s0, { x, y: s0.y }, { x, y }, { x: s1.x, y }, s1, p1]);
+      candidates.push([p0, s0, { x: s0.x, y }, { x, y }, { x, y: s1.y }, s1, p1]);
+    }
+    let best = null, bestScore = Infinity;
+    for (const c of candidates) {
+      if (crossesBoxes(c, boxes, STUB / 2)) continue;
+      const pts = simplify(c);
+      let length = 0;
+      for (let i = 1; i < pts.length; i++) length += Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y);
+      const score = pts.length * 1000 + length;
+      if (score < bestScore) { bestScore = score; best = c; }
+    }
+    return best;
+  }
+
+  // 出入りの短い線(最初と最後)を除いた区間が、図形の内側を通るか。辺の上を通るのは内側に数えない。
+  // 回り道を探すときは margin だけ図形を広げて見る(辺にぴったり沿う線は、図形の枠と見分けにくい)。
+  function crossesBoxes(points, boxes, margin = 0) {
+    for (let i = 2; i < points.length - 1; i++) {
+      const a = points[i - 1], c = points[i];
+      const x0 = Math.min(a.x, c.x), x1 = Math.max(a.x, c.x), y0 = Math.min(a.y, c.y), y1 = Math.max(a.y, c.y);
+      for (const b of boxes) {
+        if (x1 > b.x + 0.5 - margin && x0 < b.x + b.w - 0.5 + margin && y1 > b.y + 0.5 - margin && y0 < b.y + b.h - 0.5 + margin) return true;
+      }
+    }
+    return false;
   }
 
   // 線ごとの経路(点の並び)。重ねたくない線(split)と、束ねる線(bundle)は、同じ図形の同じ辺に入る線どうしで場所を決め直す。
@@ -558,7 +750,7 @@ window.DocumentDiagram = (() => {
     const d0 = a ? DIR[line.fromSide] : b ? dirToward(p0, p1) : dirToward(p0, p1);
     const d1 = b ? DIR[line.toSide] : { x: -dirToward(p0, p1).x, y: -dirToward(p0, p1).y };
     const shift = line.lane ? [(line.shift?.[0] || 0) + line.lane * 10, ...(line.shift || []).slice(1)] : line.shift;
-    return orthoPath(p0, d0, p1, d1, shift);
+    return orthoPath(p0, d0, p1, d1, shift, undefined, [a, b].filter(Boolean));
   }
 
   // ---- SVG を書く ----
@@ -637,7 +829,7 @@ window.DocumentDiagram = (() => {
   }
 
   // はみ出してよいかの既定。文字だけ・人・囲みは図形の外に文字を置く形なので、はみ出してよい。
-  const overflowDefault = (shape) => shape === "text" || shape === "person" || shape === "frame";
+  const overflowDefault = (shape) => shape === "text" || LABEL_BELOW.includes(shape) || shape === "frame" || shape === "callout";
   const textOverflows = (b) => b.overflow ?? overflowDefault(b.shape);
 
   // はみ出さないときの置き方: 図形の中の形に合わせて行ごとの幅を決めて折り返し、入らなければ字を小さくする
@@ -708,23 +900,51 @@ window.DocumentDiagram = (() => {
     return found;
   }
 
+  // 図形の中で文字を書ける形(編集画面が、文字を直す欄を図形の形のまま重ねるため)。はみ出す形・下に置く形は null。
+  // 返すのは、書ける範囲を囲む四角(x・y・w・h)、字の大きさ、1行目の上までの高さ(top)、高さごとの左右の端(edges。四角の左上から測る)。
+  // 編集画面はこの端に沿って折り返すので、打っている間も、確定したあとと同じ形に折り返して見える。空の文字でも1行ぶんで決める。
+  function textFrame(b) {
+    if (textOverflows(b) || !shrinksText(b.shape)) return null;
+    const fitted = fitText({ ...b, text: b.text || "あ" });
+    if (!fitted) return null;
+    const area = innerOf(b);
+    const xs = area.map((p) => p.x), ys = area.map((p) => p.y);
+    const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+    const pad = Math.max(3, fitted.size * 0.35);
+    const edges = [];
+    for (let i = 0; i <= 40; i++) {
+      const at = y + (h * i) / 40;
+      const s = spanAt(area, Math.min(y + h - 0.01, Math.max(y + 0.01, at)));
+      edges.push(s ? { y: at - y, left: Math.min(w / 2, s[0] + pad - x), right: Math.max(w / 2, s[1] - pad - x) } : { y: at - y, left: w / 2, right: w / 2 });
+    }
+    const lh = fitted.size * LINE_HEIGHT;
+    const top = fitted.lines[0].y - fitted.size * 0.35 - lh / 2 - y;
+    return { x, y, w, h, size: fitted.size, lineHeight: LINE_HEIGHT, top: Math.max(0, top), edges };
+  }
+
   // 図形の文字を <text> にする。
   function boxTextSvg(b) {
     const { x, y, w, h } = b;
     const align = b.align || "center";
     const anchor = align === "left" ? "start" : align === "right" ? "end" : "middle";
-    const open = (size, a) => '<text text-anchor="' + a + '" font-size="' + n(size) + '" fill="' + (b.color ?? "#2C2C2A") + '"' + (b.bold ? ' font-weight="bold"' : "") + (b.italic ? ' font-style="italic"' : "") + ">";
-    const fitted = !textOverflows(b) && b.shape !== "person" && b.shape !== "frame" ? fitText(b) : null;
+    const open = (size, a) => '<text text-anchor="' + a + '" font-size="' + n(size) + '" fill="' + (b.color ?? window.SingleHtmlFormat.DEFAULT_TEXT_COLOR) + '"' + (b.bold ? ' font-weight="bold"' : "") + (b.italic ? ' font-style="italic"' : "") + (b.strike ? ' text-decoration="line-through"' : "") + ">";
+    const fitted = !textOverflows(b) && shrinksText(b.shape) ? fitText(b) : null;
     if (fitted) {
       const at = (s) => (align === "left" ? s[0] : align === "right" ? s[1] : (s[0] + s[1]) / 2);
       return open(fitted.size, anchor) + fitted.lines.map((l) => '<tspan x="' + n(at(l.span)) + '" y="' + n(l.y) + '">' + esc(l.t) + "</tspan>").join("") + "</text>";
     }
     const size = b.size ?? DEFAULT_FONT_SIZE;
     if (b.shape === "frame") return open(size, "start") + textLines(b.text, x + 8, y, { ...b, valign: "top" }, size) + "</text>";
-    if (b.shape === "person") return open(size, anchor) + textLines(b.text, x + w / 2, y + h / 2, { ...b, valign: "top", y: y + h + 2 }, size) + "</text>";
+    if (LABEL_BELOW.includes(b.shape)) return open(size, anchor) + textLines(b.text, x + w / 2, y + h / 2, { ...b, valign: "top", y: y + h + 2 }, size) + "</text>";
     const tx = align === "left" ? x + 6 : align === "right" ? x + w - 6 : x + w / 2;
     return open(size, anchor) + textLines(b.text, tx, y + h / 2, b, size) + "</text>";
   }
+
+  // 編集画面が図形・線を見分ける目印。id が無い(ぼかしの写し)ときは付けない。
+  const mark = (name, id) => (id == null ? "" : " " + name + '="' + esc(id) + '"');
+
+  // 四角。round は角の丸み(0 なら角)、rest はほかの属性(塗り・線など)。
+  const rectSvg = (r, round, rest) => '<rect x="' + n(r.x) + '" y="' + n(r.y) + '" width="' + n(r.w) + '" height="' + n(r.h) + '"' + (round ? ' rx="' + n(round) + '"' : "") + rest + "/>";
 
   const pathOf = (points) => "M" + points.map((p) => n(p.x) + " " + n(p.y)).join(" L") + " Z";
 
@@ -732,32 +952,50 @@ window.DocumentDiagram = (() => {
     const fill = b.fill ?? (b.shape === "text" || b.shape === "frame" ? "none" : "#FFFFFF");
     const stroke = b.stroke ?? (b.shape === "text" ? "none" : "#444441");
     const sw = b.width ?? 1.2;
-    const attrs = ' fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + n(sw) + '"' + (b.dash && b.dash !== "none" ? ' stroke-dasharray="' + b.dash + '"' : "");
+    const attrs = ' fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + n(sw) + '"' + dashAttr(b.dash, sw);
     const { x, y, w, h } = b;
     let shape = "";
-    if (b.shape === "rect" || b.shape === "frame") shape = '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '"' + (b.round ? ' rx="' + n(b.round) + '"' : "") + attrs + "/>";
-    else if (b.shape === "rounded") shape = '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" rx="' + n(b.round ?? Math.min(12, h / 2)) + '"' + attrs + "/>";
+    // 文字だけの形も、塗り・枠線を付けられる四角として描く(既定は塗りも枠線も無し。枠線を選んでも出なかった。ユーザー指摘 2026-12-11)。
+    if (["rect", "frame", "text"].includes(b.shape)) shape = b.shape === "text" && fill === "none" && stroke === "none" ? "" : rectSvg(b, b.round, attrs);
+    else if (b.shape === "rounded") shape = rectSvg(b, b.round ?? Math.min(12, h / 2), attrs);
     else if (b.shape === "ellipse") shape = '<ellipse cx="' + n(x + w / 2) + '" cy="' + n(y + h / 2) + '" rx="' + n(w / 2) + '" ry="' + n(h / 2) + '"' + attrs + "/>";
     else if (b.shape === "cylinder") {
       const ry = Math.min(h / 4, 12);
       shape = '<path d="M' + n(x) + " " + n(y + ry) + " A" + n(w / 2) + " " + n(ry) + " 0 0 1 " + n(x + w) + " " + n(y + ry) + " V" + n(y + h - ry) + " A" + n(w / 2) + " " + n(ry) + " 0 0 1 " + n(x) + " " + n(y + h - ry) + ' Z"' + attrs + "/>"
         + '<path d="M' + n(x) + " " + n(y + ry) + " A" + n(w / 2) + " " + n(ry) + " 0 0 0 " + n(x + w) + " " + n(y + ry) + '" fill="none" stroke="' + stroke + '" stroke-width="' + n(sw) + '"/>';
     } else if (b.shape === "terminator") {
-      shape = '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" rx="' + n(Math.min(h / 2, w / 2)) + '"' + attrs + "/>";
+      shape = rectSvg(b, Math.min(h / 2, w / 2), attrs);
     } else if (b.shape === "documents") {
       const o = stackGap(w, h);
       const sheet = (dx, dy) => pathOf(absolute({ x: x + dx, y: y + dy }, docOutline(w - 2 * o, h - 2 * o)));
       shape = '<path d="' + sheet(2 * o, 0) + '"' + attrs + "/>" + '<path d="' + sheet(o, o) + '"' + attrs + "/>" + '<path d="' + sheet(0, 2 * o) + '"' + attrs + "/>";
     } else if (b.shape === "predefined") {
       const k = Math.min(w * 0.1, 14);
-      shape = '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '"' + attrs + "/>"
+      shape = rectSvg(b, 0, attrs)
         + '<path d="M' + n(x + k) + " " + n(y) + " V" + n(y + h) + " M" + n(x + w - k) + " " + n(y) + " V" + n(y + h) + '" fill="none" stroke="' + stroke + '" stroke-width="' + n(sw) + '"/>';
     } else if (b.shape === "internal-storage") {
       const kx = Math.min(w * 0.15, 14), ky = Math.min(h * 0.25, 12);
-      shape = '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '"' + attrs + "/>"
+      shape = rectSvg(b, 0, attrs)
         + '<path d="M' + n(x + kx) + " " + n(y) + " V" + n(y + h) + " M" + n(x) + " " + n(y + ky) + " H" + n(x + w) + '" fill="none" stroke="' + stroke + '" stroke-width="' + n(sw) + '"/>';
-    } else if (SHAPE_GEOMETRY[b.shape] && !["rect", "frame", "text", "rounded", "ellipse", "cylinder", "person"].includes(b.shape)) {
+    } else if (SHAPE_GEOMETRY[b.shape] && !["rect", "frame", "text", "rounded", "ellipse", "cylinder", "person", "image"].includes(b.shape)) {
       shape = '<path d="' + pathOf(outlineOf(b)) + '"' + attrs + "/>";
+    } else if (b.shape === "image") {
+      // 絵の中身(href)は描く側が添付から入れる(この関数は DOM も添付も使わない純粋な関数のため)。
+      // エディタは app.js、保存HTMLは添付の絵を入れる仕組み(data-attachment-image)が入れる。
+      shape = (b.fill && b.fill !== "none" ? rectSvg(b, 0, ' fill="' + b.fill + '" stroke="none"') : "")
+        + (b.file ? imageOnlySvg(b) : rectSvg(b, 0, ' fill="#F1F1EF" stroke="#B4B2A9" stroke-dasharray="4 3"'))
+        + (b.stroke && b.stroke !== "none" ? rectSvg(b, 0, ' fill="none" stroke="' + b.stroke + '" stroke-width="' + n(sw) + '"' + dashAttr(b.dash, sw)) : "");
+    } else if (b.shape === "blur") {
+      // ぼかしの中身(下の画像のぼけた写し)は renderSvg が作る(ほかの図形を見る必要があるため)。ここは押せる枠だけ。
+      // 文書の中では見えない枠で、編集画面だけが CSS で破線にする。
+      shape = rectSvg(b, 0, ' class="doc-diagram-blur" fill="transparent" stroke="none"');
+    } else if (b.shape === "pen" || b.shape === "marker") {
+      const points = b.path || [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }];
+      const marker = b.shape === "marker";
+      const color = b.stroke && b.stroke !== "none" ? b.stroke : marker ? PALETTE.yellow.fill : "#444441";
+      // 蛍光ペンは乗算で重ね、下の絵や文字を消さない。
+      shape = '<path d="M' + points.map((p) => n(x + p.x * w) + " " + n(y + p.y * h)).join(" L") + '" fill="none" stroke="' + color
+        + '" stroke-width="' + n(b.width ?? (marker ? 14 : 2.5)) + '" stroke-linecap="round" stroke-linejoin="round"' + (marker ? ' style="mix-blend-mode:multiply"' : "") + "/>";
     } else if (b.shape === "person") {
       const r = Math.min(w / 3, h / 6);
       const cx = x + w / 2;
@@ -766,25 +1004,83 @@ window.DocumentDiagram = (() => {
         + '<path d="M' + n(cx) + " " + n(neck) + " V" + n(hip) + " M" + n(x) + " " + n(arm) + " H" + n(x + w) + " M" + n(x + w * 0.1) + " " + n(y + h) + " L" + n(cx) + " " + n(hip) + " L" + n(x + w * 0.9) + " " + n(y + h) + '" fill="none" stroke="' + stroke + '" stroke-width="' + n(sw) + '"/>';
     }
     const text = b.text ? boxTextSvg(b) : "";
-    const transform = b.rotate ? ' transform="rotate(' + n(b.rotate) + " " + n(x + w / 2) + " " + n(y + h / 2) + ')"' : "";
-    const opacity = b.opacity !== undefined && b.opacity < 1 ? ' opacity="' + n(b.opacity) + '"' : "";
-    return '<g data-diagram-id="' + esc(b.id) + '"' + transform + opacity + ">" + shape + text + "</g>";
+    return "<g" + mark("data-diagram-id", b.id) + rotateAttr(b) + opacityAttr(b) + ">" + (b.blurred || "") + shape + text + "</g>";
+  }
+  // 破線・点線の模様は、ふつうの太さ(1.5)までの長さで決めてあり、太い線ではその分だけ伸ばす(伸ばさないと、太い線で目が詰まって
+  // 点線が縦の細い線の並びに見えた。ユーザー指摘 2026-12-11)。
+  const dashAttr = (dash, width = 1.5) => {
+    if (!dash || dash === "none") return "";
+    const k = Math.max(1, width / 1.5);
+    return ' stroke-dasharray="' + (k === 1 ? dash : dash.split(" ").map((v) => n(Number(v) * k)).join(" ")) + '"';
+  };
+  const rotateAttr = (b, sign = 1) => (b.rotate ? ' transform="rotate(' + n(sign * b.rotate) + " " + n(b.x + b.w / 2) + " " + n(b.y + b.h / 2) + ')"' : "");
+  const opacityAttr = (b) => (b.opacity !== undefined && b.opacity < 1 ? ' opacity="' + n(b.opacity) + '"' : "");
+
+  // 画像の絵だけ(塗り・枠・文字を除く)。ぼかしが下の画像を写すときにも使う。
+  function imageOnlySvg(b) {
+    const { x, y, w, h } = b;
+    const image = '<image data-attachment-image="' + esc(b.file) + '"';
+    if (!b.crop) return image + ' x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" preserveAspectRatio="xMidYMid meet"/>';
+    // 切り抜きは、元の画像全体を 1×1 に置いた内側の座標で、見せる範囲を viewBox にする(枠の外は svg が切る)。
+    const f = (v) => String(Math.round(v * 10000) / 10000);
+    return '<svg x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" viewBox="' + b.crop.map(f).join(" ") + '" preserveAspectRatio="none" overflow="hidden">'
+      + image + ' x="0" y="0" width="1" height="1" preserveAspectRatio="none"/></svg>';
   }
 
-  // 両端の形。線の太さに合わせて大きくなるよう、markerUnits="strokeWidth" にする。
-  function markerDefs(prefix, color, kind) {
-    const id = prefix + "-" + kind + "-" + color.replace("#", "");
-    let body = "", ref = 9, w = 10;
+  // ぼかし: 自分より後ろ(先に描く)にあるものを全部写してぼかし、自分の枠で切る。
+  // 下の絵をそのままぼかす仕組み(BackgroundImage・backdrop-filter)は SVG の中では効かないので、写しを使う。画像だけでなく、
+  // 矢印・文字・図形もぼかす(画像だけだと、文字の上に置いても何も起きなかった。ユーザー指摘 2026-12-11)。
+  // 写しからは選ぶための目印を外す(編集画面が写しを本物と取り違えないように。押すとぼかし自身が選ばれる)。
+  function blurredSvg(b, under, prefix, defs) {
+    if (!under) return "";
+    const amount = Math.max(3, Math.min(24, Math.min(b.w, b.h) / 8));
+    const id = prefix + "-blur-" + safeId(b.id);
+    defs.set(id, '<filter id="' + id + '" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="' + n(amount) + '"/></filter>');
+    return '<svg x="' + n(b.x) + '" y="' + n(b.y) + '" width="' + n(b.w) + '" height="' + n(b.h) + '" viewBox="' + [b.x, b.y, b.w, b.h].map(n).join(" ") + '" overflow="hidden">'
+      // 写しの下に白を敷く(透けると、下の元の文字や線がくっきり見えたままになる)。白は枠より広く敷き、写しと一緒にぼかす
+      // (枠ちょうどの白を別に置くと、縁に白い線が出た)。
+      + "<g" + rotateAttr(b, -1) + '><g filter="url(#' + id + ')">' + rectSvg({ x: b.x - b.w - b.h, y: b.y - b.w - b.h, w: 3 * (b.w + b.h), h: 3 * (b.w + b.h) }, 0, ' fill="#FFFFFF"') + under + "</g></g></svg>";
+  }
+
+  // 両端の形。大きさはキャンバスの単位で、細い線では 10、太い線では太さに合わせて大きくする(太い線に付けた矢印が、
+  // 線の中に隠れて見えなかった。ユーザー指摘 2026-12-11)。back は、線の端を手前で止めたぶん(形の中の単位)、形を前へずらす量。
+  const markerSize = (width) => Math.max(10, width * 3.5);
+  // 太い線は、矢印などの形の下で線の四角い端が形からはみ出すので、端を形の中まで手前で止める(細い線は今までのまま)。
+  // 開いた矢印は、線が先まで通るのが自然な形なので、止めない(腕の太さを線に合わせる)。
+  // 白抜きの丸・四角は、丸と同じく中心を線の端にする(形の中で線が隠れるので止めない。ユーザー指示 2026-12-11「丸と白抜きの丸で先端の位置が違う」「四角も中心に」)。
+  const TRIM_KINDS = ["arrow", "triangle", "diamond", "diamond-open"];
+  const trimsEnd = (width, kind) => width > 2.5 && TRIM_KINDS.includes(kind);
+  const openArm = (arm) => Math.max(1.5, arm);
+  function markerDefs(prefix, color, kind, size = 10, back = 0, arm = 0) {
+    const id = prefix + "-" + kind + "-" + color.replace("#", "") + (size !== 10 ? "-s" + Math.round(size * 10) : "") + (back ? "-b" + back : "") + (arm ? "-a" + Math.round(arm * 10) : "");
+    // 矢印・開いた矢印・白抜きの三角は、先端を線の端(動かす点)に置く(ユーザー指示 2026-12-11「矢印の先端がドラッグポイントになるように」)。
+    let body = "", ref = 10, w = 10;
     if (kind === "arrow") body = '<path d="M0 0 L10 5 L0 10 z" fill="' + color + '"/>';
-    else if (kind === "open") body = '<path d="M0 0 L10 5 L0 10" fill="none" stroke="' + color + '" stroke-width="1.5"/>';
-    else if (kind === "triangle") body = '<path d="M1 1 L10 5 L1 9 z" fill="#FFFFFF" stroke="' + color + '" stroke-width="1.2"/>';
+    else if (kind === "open") {
+      // 開いた矢印は、折り曲げた線ではなく、外側の形どおりの塗った山形で描く(線を折ると外の角がとがって伸び、先端が線の端より前に出た。
+      // ユーザー指摘 2026-12-11)。t は腕の太さ。外側の縁が (0,0)→(10,5)→(0,10)、内側の縁はそこから t だけ内へ、内側の角は (10 - 2.236t, 5)。
+      const t = openArm(arm);
+      body = '<path d="M0 0 L10 5 L0 10 L' + n(-0.447 * t) + " " + n(10 - 0.894 * t) + " L" + n(10 - 2.236 * t) + " 5 L" + n(-0.447 * t) + " " + n(0.894 * t) + ' z" fill="' + color + '"/>';
+    }
+    else if (kind === "triangle") {
+      // 白抜きの三角も、縁を線で描かず、外側の三角を塗ってから内側を白で塗る(縁を線で描くと外の角が伸び、先端が線の端より前に出た。
+      // ユーザー指摘 2026-12-11)。内側は、外側の三角を内心へ縁の太さぶん縮めたもの。
+      // 縁の太さは、中の白が十分に残るよう、腕の太さの半分ほど(三角は小さいので、線と同じ太さにすると中が埋まる)。
+      const t = Math.max(0.9, arm * 0.55);
+      const outerTri = [[0, 0.5], [10, 5], [0, 9.5]];
+      const inc = [2.91, 5], r = 2.91;
+      const k = Math.max(0, (r - t) / r);
+      const tri = (pts) => "M" + pts.map(([x, y]) => n(x) + " " + n(y)).join(" L") + " z";
+      body = '<path d="' + tri(outerTri) + '" fill="' + color + '"/>' + (k > 0 ? '<path d="' + tri(outerTri.map(([x, y]) => [inc[0] + (x - inc[0]) * k, inc[1] + (y - inc[1]) * k])) + '" fill="#FFFFFF"/>' : "");
+    }
     else if (kind === "dot") { body = '<circle cx="5" cy="5" r="4" fill="' + color + '"/>'; ref = 5; }
-    else if (kind === "circle") { body = '<circle cx="5" cy="5" r="4" fill="#FFFFFF" stroke="' + color + '" stroke-width="1.2"/>'; ref = 9; }
+    else if (kind === "circle") { body = '<circle cx="5" cy="5" r="4" fill="#FFFFFF" stroke="' + color + '" stroke-width="' + n(Math.max(1.2, arm)) + '"/>'; ref = 5; }
     else if (kind === "diamond") { body = '<path d="M0 5 L5 1 L10 5 L5 9 z" fill="' + color + '"/>'; ref = 10; }
     else if (kind === "diamond-open") { body = '<path d="M0.5 5 L5 1 L9.5 5 L5 9 z" fill="#FFFFFF" stroke="' + color + '" stroke-width="1.2"/>'; ref = 10; }
-    else if (kind === "box") { body = '<rect x="1" y="1" width="8" height="8" fill="' + color + '"/>'; ref = 9; }
+    else if (kind === "box") { body = '<rect x="1" y="1" width="8" height="8" fill="' + color + '"/>'; ref = 5; }
     else if (kind === "bar") { body = '<path d="M5 0 V10" stroke="' + color + '" stroke-width="1.5"/>'; ref = 5; }
-    return { id, svg: '<marker id="' + id + '" viewBox="0 0 ' + w + ' 10" refX="' + ref + '" refY="5" markerWidth="' + w + '" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">' + body + "</marker>" };
+    ref -= back;
+    return { id, svg: '<marker id="' + id + '" viewBox="0 0 ' + w + ' 10" refX="' + n(ref) + '" refY="5" markerWidth="' + n(size * w / 10) + '" markerHeight="' + n(size) + '" markerUnits="userSpaceOnUse" overflow="visible" orient="auto-start-reverse">' + body + "</marker>" };
   }
 
   // 曲がり角を丸めた path。半径は前後の線の長さの半分まで。
@@ -881,19 +1177,71 @@ window.DocumentDiagram = (() => {
 
   // 字の幅は測れない(DOM を使わない)ので、全角は1字、半角は 0.6 字で見積もる。線の文字の地の大きさにだけ使う。
 
-  function lineSvg(line, prefix, defs, jumps) {
+  // 線の端(i は 0 か最後)を、となりの点へ向かって len だけ手前で止める(短すぎる線は半分まで)。
+  function trimEnd(points, i, len) {
+    const out = points.slice();
+    const p = out[i], q = out[i === 0 ? 1 : i - 1];
+    if (!p || !q) return out;
+    const d = dist(p, q);
+    if (d < 1e-6) return out;
+    out[i] = toward(p, q, Math.min(len, d / 2));
+    return out;
+  }
+
+  // 引き出し線の文字の横の配置。選んでいなければ、横の線の形は線の側に寄せ、下の線の形は真ん中(囲む・囲まないで変えない。
+  // 囲むと真ん中に変わって見えた。ユーザー指摘 2026-12-11)。
+  function calloutAlign(b, boxes) {
+    if (b.align) return b.align;
+    if (b.leader !== "side") return "center";
+    return calloutGeometry(b, boxes).joint.x < b.x + b.w / 2 ? "left" : "right";
+  }
+
+  // 引き出し線は、矢印の先 → 角 → 水平な線の向こうの端を1本の線で描き(角が滑らかにつながる)、文字を枠の中に置く。
+  // 矢印の形・太さ・色は、ふつうの線と同じ描き方(lineSvg)を使う。
+  function calloutSvg(b, boxes, prefix, defs) {
+    const g = calloutGeometry(b, boxes);
+    const points = g.target ? [g.target, g.joint, g.shelf[1]] : [g.joint, g.shelf[1]];
+    const leader = lineSvg({ id: b.id, points, route: "straight", start: g.target ? b.end ?? "arrow" : "none", end: "none", color: b.stroke ?? "#444441", width: b.width ?? 1.5, dash: b.dash, joined: true },
+      prefix, defs, undefined, b.id == null ? "" : ' data-callout-leader=""');
+    // 横に線を付けた形は、文字を線の側に寄せる(真ん中に置くと、線と文字の間が空いた)。
+    const textBox = { ...b, align: calloutAlign(b, boxes) };
+    // 囲む・塗るときは、文字の枠に四角を描く(線の色・太さ・種類は引き出し線と同じ)。
+    const frame = b.boxed || (b.fill && b.fill !== "none")
+      ? rectSvg(b, b.round, ' fill="' + (b.fill ?? "none") + '" stroke="' + (b.boxed ? b.stroke ?? "#444441" : "none") + '" stroke-width="' + n(b.width ?? 1.5) + '"' + dashAttr(b.dash, b.width ?? 1.5)) : "";
+    return "<g" + mark("data-diagram-id", b.id) + opacityAttr(b) + ">" + frame + leader + (b.text ? boxTextSvg(textBox) : "") + "</g>";
+  }
+
+  // tag は外側の g に付ける目印(編集画面が線を見分ける)。引き出し線は自分の目印を渡し、ぼかしの写しは目印を付けない。
+  function lineSvg(line, prefix, defs, jumps, tag = mark("data-diagram-line", line.id)) {
     const color = line.color ?? "#444441";
     const width = line.width ?? 1.5;
     const ends = [["start", line.start ?? "none"], ["end", line.end ?? "none"]];
+    const curved = line.route === "curve" && !line.via;
+    const size = markerSize(width);
     let markers = "";
+    let points = line.points;
     for (const [side, kind] of ends) {
       if (kind === "none") continue;
-      const m = markerDefs(prefix, color, kind);
+      // 中が抜けた形の縁は、太い線では線と同じ太さに見えるようにする(形の中の単位に直す)。
+      const arm = size > 10 ? (10 * width) / size : 0;
+      // 先端を線の端に置く形は、線の四角い端が先からはみ出さないよう、線を形の中で止める(形の大きさに対する割合)。
+      // 開いた矢印は、線の縁が腕に入る所まで(腕の中心線は |y| = 5 - x/2)。
+      let back = 0;
+      if (!curved) {
+        if (kind === "arrow" || kind === "triangle") back = 0.6;
+        // 開いた矢印は、線を山形の内側の角まで届かせる(手前で止めると、角の中に白いすき間が残った)。
+        else if (kind === "open") back = (2.236 * openArm(arm)) / 10;
+        else if (trimsEnd(width, kind)) back = 0.6;
+      }
+      const m = markerDefs(prefix, color, kind, size, Math.round(back * 100) / 10, arm);
       defs.set(m.id, m.svg);
       markers += " marker-" + side + '="url(#' + m.id + ')"';
+      const at = side === "start" ? 0 : points.length - 1;
+      if (back) points = trimEnd(points, at, size * back);
     }
-    const d = line.route === "curve" && !line.via ? curvePath(line) : polylinePath(line.points, line.round ?? 0, jumps);
-    let svg = '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="' + n(width) + '"' + (line.dash && line.dash !== "none" ? ' stroke-dasharray="' + line.dash + '"' : "") + markers + "/>";
+    const d = curved ? curvePath(line) : polylinePath(points, line.round ?? 0, jumps);
+    const caps = line.joined ? ' stroke-linecap="round" stroke-linejoin="round"' : "";
+    let svg = '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="' + n(width) + '"' + caps + dashAttr(line.dash, width) + markers + "/>";
     if (line.label) {
       const size = line.size ?? 12;
       const p = line.route === "curve" && !line.via ? pointAlong([line.points[0], line.points[1]], line.label_at ?? 0.5) : pointAlong(line.points, line.label_at ?? 0.5);
@@ -904,15 +1252,19 @@ window.DocumentDiagram = (() => {
         + '<text text-anchor="middle" font-size="' + n(size) + '" fill="' + color + '">' + textLines(line.label, p.x, p.y, { y: p.y - h / 2, h }, size) + "</text>";
     }
     const opacity = line.opacity !== undefined && line.opacity < 1 ? ' opacity="' + n(line.opacity) + '"' : "";
-    return '<g data-diagram-line="' + esc(line.id) + '"' + opacity + ">" + svg + "</g>";
+    return "<g" + tag + opacity + ">" + svg + "</g>";
   }
 
   function bounds(boxes, lines) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
     for (const b of boxes.values()) {
+      if (b.shape === "callout") {
+        const g = calloutGeometry(b, boxes);
+        [...g.shelf, g.target].filter(Boolean).forEach((p) => add(p.x, p.y));
+      }
       add(b.x, b.y);
-      add(b.x + b.w, b.y + b.h + (b.shape === "person" && b.text ? (b.size ?? DEFAULT_FONT_SIZE) * 1.6 * String(b.text).split("\n").length : 0));
+      add(b.x + b.w, b.y + b.h + (LABEL_BELOW.includes(b.shape) && b.text ? (b.size ?? DEFAULT_FONT_SIZE) * 1.6 * String(b.text).split("\n").length : 0));
     }
     for (const line of lines) (line.points || []).forEach((p) => add(p.x, p.y));
     if (x0 === Infinity) return { x: 0, y: 0, w: 200, h: 100 };
@@ -926,23 +1278,45 @@ window.DocumentDiagram = (() => {
     const prefix = "dgm-" + safeId(options.id);
     const defs = new Map();
     const jumps = crossings(lines.filter((l) => !l.missing), model.canvas.jump);
+    // 端どうしが同じ所にある線(太さと色が同じもの)は、端と曲がりを丸くして、1本の線のようにつなげて見せる(四角い端が重なるだけだと、
+    // 継ぎ目が欠けて見えた。ユーザー指示 2026-12-11)。
+    const drawn = lines.filter((l) => !l.missing && l.points?.length);
+    const endsOf = (l) => [l.points[0], l.points[l.points.length - 1]];
+    for (const l of drawn) {
+      l.joined = drawn.some((o) => o !== l && (o.width ?? 1.5) === (l.width ?? 1.5) && (o.color ?? "#444441") === (l.color ?? "#444441")
+        && endsOf(l).some((p) => endsOf(o).some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.75)));
+    }
+    // id を外して描くと、編集画面が見分ける目印の無い写しになる(ぼかしが下の絵を写すときに使う)。
+    const drawItem = (item, withId) => {
+      if (item.kind === "box") {
+        const b = boxes.get(item.id);
+        const box = withId ? b : { ...b, id: null };
+        return b.shape === "callout" ? calloutSvg(box, boxes, prefix, defs) : boxSvg(box);
+      }
+      const line = lines.find((l) => l.id === item.id);
+      return line && !line.missing ? lineSvg(withId ? line : { ...line, id: null }, prefix, defs, jumps.get(line)) : "";
+    };
     const body = [];
+    // ぼかしが写すのは、ぼかし以外のもの(前のぼかしの写しまで写すと、ぼかしを1つ足すごとに描く量が倍になる)。
+    const below = [];
     for (const item of model.items) {
-      if (item.kind === "box") body.push(boxSvg(boxes.get(item.id)));
+      const b = item.kind === "box" ? boxes.get(item.id) : null;
+      if (b?.shape === "blur") body.push(boxSvg({ ...b, blurred: blurredSvg(b, below.map((other) => drawItem(other, false)).join(""), prefix, defs) }));
       else {
-        const line = lines.find((l) => l.id === item.id);
-        if (line && !line.missing) body.push(lineSvg(line, prefix, defs, jumps.get(line)));
+        body.push(drawItem(item, true));
+        below.push(item);
       }
     }
-    const view = model.canvas.width && model.canvas.height ? { x: 0, y: 0, w: model.canvas.width, h: model.canvas.height } : bounds(boxes, lines);
+    // options.view は、画像に焼き込むときに画像の枠だけを描くため。
+    const view = options.view || (model.canvas.width && model.canvas.height ? { x: 0, y: 0, w: model.canvas.width, h: model.canvas.height } : bounds(boxes, lines));
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" class="doc-diagram-svg" viewBox="' + [view.x, view.y, view.w, view.h].map(n).join(" ") + '" width="' + n(view.w) + '" height="' + n(view.h) + '" role="img" font-family="sans-serif">'
       + (defs.size ? "<defs>" + [...defs.values()].join("") + "</defs>" : "") + body.join("") + "</svg>";
     return { svg, problems, view };
   }
 
   // ---- コードに書き戻す(編集画面が使う) ----
-  const BOX_ORDER = ["x", "y", "w", "h", "shape", "fill", "stroke", "width", "dash", "round", "color", "size", "bold", "italic", "align", "valign", "overflow", "rotate", "opacity", "cls"];
-  const LINE_ORDER = ["route", "start", "end", "color", "width", "dash", "round", "label_at", "size", "shift", "via", "split", "bundle", "jump", "opacity", "cls"];
+  const BOX_ORDER = ["x", "y", "w", "h", "shape", "leader", "boxed", "to", "end", "file", "crop", "path", "fill", "stroke", "width", "dash", "round", "color", "size", "bold", "italic", "strike", "align", "valign", "overflow", "rotate", "opacity", "cls", "group"];
+  const LINE_ORDER = ["route", "start", "end", "color", "width", "dash", "round", "label_at", "size", "shift", "via", "split", "bundle", "jump", "opacity", "cls", "group"];
 
   function literal(v) {
     if (typeof v === "string") return '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"';
@@ -953,9 +1327,16 @@ window.DocumentDiagram = (() => {
     return "None";
   }
 
+  const fraction = (k, digits) => String(Math.round(k * digits) / digits);
+  const fieldLiteral = (key, value) => (key === "to" && value && typeof value === "object" ? endLiteral(value)
+    : key === "crop" && Array.isArray(value) ? "(" + value.map((k) => fraction(k, 10000)).join(", ") + ")"
+    : key === "path" && Array.isArray(value) ? "[" + value.map((p) => "(" + fraction(p.x, 1000) + ", " + fraction(p.y, 1000) + ")").join(", ") + "]"
+    : literal(key === "group" && Array.isArray(value) && value.length === 1 ? value[0] : value));
+
   function endLiteral(end) {
     if (end.point) return literal(end.point);
-    return literal(end.id + (end.side ? "." + end.side : "") + (end.at !== undefined ? "@" + n(end.at) : ""));
+    // 割合は 1000 分の 1 まで書く(座標と同じ 2 桁に丸めると、楕円の斜めの角(0.146)などが縁から外れる)。
+    return literal(end.id + (end.side ? "." + end.side : "") + (end.at !== undefined ? "@" + String(Math.round(end.at * 1000) / 1000) : ""));
   }
 
   // 書き戻すときは色を書いたままの形(名前か #…)で残すため、編集画面は raw の値を持つ items を渡す。
@@ -965,14 +1346,14 @@ window.DocumentDiagram = (() => {
     const canvasArgs = ["width", "height", "grid", "jump"].filter((k) => c[k] !== undefined).map((k) => k + "=" + literal(c[k]));
     if (canvasArgs.length) out.push("canvas(" + canvasArgs.join(", ") + ")");
     for (const [name, style] of Object.entries(model.styles || {})) {
-      out.push("style(" + [literal(name), ...[...BOX_ORDER, ...LINE_ORDER].filter((k, i, all) => all.indexOf(k) === i && style[k] !== undefined).map((k) => k + "=" + literal(style[k]))].join(", ") + ")");
+      out.push("style(" + [literal(name), ...[...BOX_ORDER, ...LINE_ORDER].filter((k, i, all) => all.indexOf(k) === i && k !== "group" && style[k] !== undefined).map((k) => k + "=" + literal(style[k]))].join(", ") + ")");
     }
     for (const item of model.items) {
       if (item.kind === "box") {
         const isText = item.shape === "text";
         const args = isText ? [literal(item.id)] : [literal(item.id)];
         if (item.text !== undefined) args.push(literal(item.text));
-        for (const k of BOX_ORDER) if (item[k] !== undefined && !(isText && k === "shape")) args.push(k + "=" + literal(item[k]));
+        for (const k of BOX_ORDER) if (item[k] !== undefined && !(isText && k === "shape")) args.push(k + "=" + fieldLiteral(k, item[k]));
         out.push((isText ? "text(" : "box(") + args.join(", ") + ")");
       } else {
         const isArrow = item.end !== "none";
@@ -981,7 +1362,7 @@ window.DocumentDiagram = (() => {
         for (const k of LINE_ORDER) {
           if (item[k] === undefined) continue;
           if (k === "end" && (item.end === "arrow" || item.end === "none")) continue;
-          args.push(k + "=" + literal(item[k]));
+          args.push(k + "=" + fieldLiteral(k, item[k]));
         }
         out.push((isArrow ? "arrow(" : "line(") + args.join(", ") + ")");
       }
@@ -1010,5 +1391,17 @@ window.DocumentDiagram = (() => {
     return { model, problems };
   }
 
-  return Object.freeze({ parse, parseRaw, renderSvg, serialize, layoutLines, resolvedBox, sidePoint, center, textOverflows, PALETTE, SHAPES, MARKERS, ROUTES, SIDES });
+  // コードが使う添付(画像)の id。文書の添付の掃除・写し・提案が、ほかのブロックの添付と同じに数えるため(document-format.js の blockAttachmentIds)。
+  function imageIdsOf(code) {
+    const { model } = parse(code);
+    const ids = new Set();
+    for (const item of model.items) {
+      if (item.kind !== "box") continue;
+      const file = item.file ?? model.styles[item.cls]?.file;
+      if (file) ids.add(file);
+    }
+    return [...ids];
+  }
+
+  return Object.freeze({ parse, parseRaw, renderSvg, imageIdsOf, serialize, layoutLines, resolvedBox, sidePoint, snapPoints, outlinePointNear, center, textOverflows, textFrame, cropOf, markerSize, calloutGeometry, calloutAlign, shrinksText, PALETTE, SHAPES, CONTENT_SHAPES, MARKERS, ROUTES, SIDES });
 })();

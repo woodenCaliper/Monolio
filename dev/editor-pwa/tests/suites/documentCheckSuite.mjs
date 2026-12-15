@@ -2,7 +2,7 @@
 // Copyright (C) woodenCaliper
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { DOWNLOADS, OUT, PORT, openMenu, paneHeadStaysOnTop } from "../lib.mjs";
+import { DOWNLOADS, OUT, PORT, openMenu, paneHeadStaysOnTop, stagedAssetList } from "../lib.mjs";
 
 // ---- 文書チェック(Issue #236) ----
 const cells = (...values) => values.map((text) => ({ text }));
@@ -130,7 +130,7 @@ export default async function documentCheckSuite({ browser, context }) {
 
     const text = (path) => readFile(resolve(path), "utf8");
     const [indexHtml, worker, stage, tableJs, checkJs] = await Promise.all([
-      text("editor-pwa/index.html"), text("editor-pwa/service-worker.js"), text("src-tauri/stage-frontend.mjs"),
+      text("editor-pwa/index.html"), text("editor-pwa/service-worker.js"), stagedAssetList(),
       text("editor-pwa/table-formula.js"), text("editor-pwa/document-check.js"),
     ]);
     const scripts = [...indexHtml.matchAll(/<script src="\.\/([^"]+)"><\/script>/g)].map((m) => m[1]);

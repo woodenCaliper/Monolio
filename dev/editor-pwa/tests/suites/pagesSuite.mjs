@@ -69,7 +69,7 @@ export default async function pagesSuite({ context }) {
       && roundTrip.manifestHasPages;
     result.exportedBodyKeepsEveryPage = roundTrip.bodyHasBoth;
     // 版の数字を直に書くのはここ1か所だけ(版を上げたら、ここを意図して書き換える)。ほかのテストは lib.mjs の FORMAT_VERSION と比べる。
-    result.formatVersionBumpedForPages = roundTrip.formatVersion === "2.1";
+    result.formatVersionBumpedForPages = roundTrip.formatVersion === "2.8";
     result.documentTitleComesFromFirstPage = roundTrip.documentTitleComesFromFirstPage;
 
     const toc = await fresh.evaluate(() => {

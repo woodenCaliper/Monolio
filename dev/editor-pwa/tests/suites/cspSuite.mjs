@@ -14,7 +14,7 @@ import { hasCspMeta, stripCspMeta } from "../../../src-tauri/strip-csp-meta.mjs"
 // exe の IPC(保存・開く・添付・リンク)は実機で確認済み(v214)。この環境では exe をビルドできない。
 // v273: 動画の添付を blob の URL で再生するため media-src 'self' blob: を足した(3か所とも)。
 // v277: PDF の添付をその場で見るため(blob の URL を iframe に入れて、ブラウザの PDF ビューアで見る)frame-src に blob: を足した(3か所とも)。
-const EXE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: ipc: http://ipc.localhost; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'self' blob:";
+const EXE_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: ipc: http://ipc.localhost; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'self' blob:";
 const PWA_CSP = EXE_CSP.replace(" ipc: http://ipc.localhost", "");
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 

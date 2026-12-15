@@ -37,7 +37,7 @@
 - **保存まわりを確かめる**: Linux は `node src-tauri/linux-save-e2e.mjs <アプリ>`(apt の `xdotool` も要る。アプリを GDK_BACKEND=x11 で立て、
   OS の画面は xdotool で打つ。WSLg では窓を前に出す命令が効かないので、窓の上の帯をマウスで押して焦点を移す。`--window` で送る打鍵は GTK が無視する。
   日本語は速く打つと字を落とすので、ゆっくり打つ)。Windows は `node src-tauri/windows-save-e2e.mjs <exe>`(WebView2 のデバッグの口と、
-  `windows-dialog.ps1` で OS の画面を、確かめのために立てた exe のプロセスに絞って探し、窓のメッセージ(WM_SETTEXT・BM_CLICK・IDCANCEL・既定のボタン)で操作する。前に出してキーを打つ形は、ほかの窓を使っている間は Windows が前に出すのを止め、キーがほかの窓に入るのでやめた(v320)。流している間も PC を使ってよい。古い PowerShell は BOM の無い日本語のスクリプトを読み違えるので pwsh で動かす)。
+  `windows-dialog.ps1` で OS の画面を、確かめのために立てた exe のプロセスに絞って探し、窓のメッセージ(WM_SETTEXT・BM_CLICK・IDCANCEL・既定のボタン)で操作する。前に出してキーを打つ形は、ほかの窓を使っている間は Windows が前に出すのを止め、キーがほかの窓に入るのでやめた(v320)。窓と OS の画面は `windows-offscreen.ps1` が画面の外へ移し続ける(隠すのは Tauri が窓を出し直すので効かない)。流している間もマウスで PC を使ってよいが、キーボードでは打たない(OS の画面(開く・保存・確認)は、出るたびに焦点(キー入力の先)を約1〜1.5秒取る(画面の外にあっても。1回の確かめで5回。2026-12-13 に 20ms ごとに測った)。その間に打った字はその画面に入るので、流している間はマウスだけ使い、キーボードでは打たない(ユーザー決定 2026-12-13「メインはマウスなので、キーボードを使わない前提でよい」)。焦点を元の窓へ取り返す形は、OS の画面がすぐ取り直すので効かなかった)。古い PowerShell は BOM の無い日本語のスクリプトを読み違えるので pwsh で動かす)。
 - **入れたアプリを確かめる**: `node src-tauri/linux-e2e.mjs /usr/bin/Monolio 撮る画面.png`(AppImage の場所でもよい)。Tauri の自動操作で、起動・版の表示・
   文字の入力・表と式・動画の再生・リンクを開く処理を見て、画面を撮る。要るもの: `cargo install tauri-driver`、apt の `webkitgtk-webdriver`
   (Ubuntu 26.04 の名前。古い名前は webkit2gtk-driver)。.deb を入れる・外すのは sudo が要るのでユーザーに頼む。
@@ -60,9 +60,9 @@
   呼び口 buildChart などが、いまのページを既定で渡す)。表を読まないもの(列の名前・参照の書き方・コードの読み方・目盛り・絵
   `renderChartSvg(chart)` など)は窓口にそのまま載せる。app.js は先頭で道具を作り、使う名前を取り出して今までの名前のまま呼ぶ。
 - 読み込みの順: index.html の `<head>` で tex-math.js → document-format.js(読んだその場で `window.TexMath` を読む)→ document-style.js、
-  `<body>` の最後で table-formula.js → chart.js(`window.TableFormula` を読む)→ app.js。**ファイルを足したら index.html・
-  service-worker.js の ASSETS・src-tauri/stage-frontend.mjs の ASSETS の3つに足す**(どれかが抜けると、その場所だけで起動しない。
-  appSplitSuite の `splitFilesAreShipped` が見る)。
+  `<body>` の最後で table-formula.js → chart.js(`window.TableFormula` を読む)→ app.js。**ファイルを足したら index.html と
+  service-worker.js の ASSETS の2つに足す**(デスクトップ版の同梱 `src-tauri/stage-frontend.mjs` は、画面の `<script src>`・`<link rel="stylesheet">` から読み取るので書かない。
+  抜けるとその場所だけで起動しない。appSplitSuite の `splitFilesAreShipped`・`loadedFilesAreShipped` が見る)。
 - **2回目(v329)は foreign-paste.js**: 外から貼ったもの(Notion・HTML。Markdown の読み込みも HTML を経てここ)をブロックの並びにする
   部分。`ForeignPaste.create({ newId, inlineBlockFields, sanitizeInlineHtml, refTargetExists, blockExists, textColors, backgroundColors })`
   で文書・画面の決まりを受け取る。書式つきの文字を text と html にする `inlineBlockFields` は、打ったブロックと同じ直列化
@@ -107,7 +107,9 @@
 
 ### 4.53 ライセンス・第三者の表記(v290。Issue #234)
 
-- 本体は **GPL-3.0-or-later**(公開名は woodenCaliper。本名・メールは書かない)。公開は「新しい公開用リポジトリに今の中身を1コミットで入れる」方式(履歴・イシュー・PR は持っていかない)なので、
+- 本体は **GPL-3.0-or-later**(公開名は woodenCaliper。本名・メールは書かない)。**保存 HTML に写す部分(ランタイムのスクリプトとスタイル)は MIT-0 でも出す**(2026-12-13 ユーザー決定。
+  生成物は Excel のファイルのように自由に配れるべきで、GPL のままだと文書を配る人がコピーレフトの条件を気にする。作者が全部のコードの権利者なのでできる。
+  外からの寄稿のコードを保存 HTML に写す部分へ取り込むときは、寄稿者にも MIT-0 を認めてもらう)。表記は `portableLicenseNote`。公開は「新しい公開用リポジトリに今の中身を1コミットで入れる」方式(履歴・イシュー・PR は持っていかない)なので、
   今のファイルの中身がそのまま公開物になる。判断が要るものは `THIRD_PARTY_NOTICES.md` の最後の節(emoji-data.js の出典・アイコンの出どころ・URL。elkjs は v291 で取り除いて解決)。
 - **新しい第三者のコード・画像・アイコン・ライブラリ・依存を足したら**: ①元のライセンスを確かめる(GPL v3 と両立するか)②`THIRD_PARTY_NOTICES.md` と `editor-pwa/legal/THIRD_PARTY_NOTICES.txt`
   (デスクトップ版の Rust なら `src-tauri/legal/DESKTOP_THIRD_PARTY_NOTICES.txt`)に、版・ライセンス・著作権表示・全文を足す ③第三者のコードに SPDX の GPL の表記を付けない(元の条件のまま)。
@@ -194,13 +196,13 @@
 ### 4.83 使う人と開発する人でフォルダを分けた(v347)
 
 - 2026-11-29 ユーザー指示「このリポジトリを使う人・見る人には、開発者の目線で使いたい人と、ただ使うだけの人がいる。それぞれに向けてフォルダの構成を作りたい」。HarnessRoutingDesigner と同じ決まり(CLAUDE.md「フォルダ」)。
-- **いちばん上 = 使う人**: README・LICENSE・THIRD_PARTY_NOTICES と `docs/`(操作ガイド `docs/usage.md`・機能見本 `docs/sample/`)。GitHub Pages は `main` のいちばん上の `/docs` を配る(Pages が選べるのはいちばん上か `/docs` だけ)ので、使う人の文書はここに残した。
+- **いちばん上 = 使う人**: README・LICENSE・THIRD_PARTY_NOTICES と `docs/`(入口 `docs/index.md`・操作ガイド `docs/usage.md`・機能見本 `docs/sample/`・保存ファイルの注釈が指す形式の案内 `docs/format/`)。GitHub Pages は `main` のいちばん上の `/docs` を配る(Pages が選べるのはいちばん上か `/docs` だけ)ので、使う人の文書はここに残した。**Pages で配るもの(保存ファイル・README からリンクするページ)を `dev/docs/` へ移さない**(v347 で形式の案内を移してしまい、保存したファイルすべての注釈のリンクが 404 になっていた。aiGuideSuite の `pagesLinksPointIntoDocs` が見張る)。
   **`dev/` = 開発する人**: ソース・テスト・道具・`node_modules`・`package.json`・開発の文書と `dev/docs/`。`dev/` の中の互いの位置は前のいちばん上と同じにしたので、`dev/` の中の道筋・コマンドは前のまま通る。
 - **罠**:
   - npm・node のコマンドは `dev/` で流す。セッションはいちばん上で始まるので、`cd dev` を忘れると「package.json が無い」で止まる。
   - 確認用のサーバー(`editor-pwa/server.mjs`)は、配る場所を今いるフォルダではなく自分のファイルの場所から決める。プレビュー(`.claude/launch.json`)はいちばん上で動くため。
   - `git show <ref>:<道筋>` は、どこで流してもいちばん上から見る(`origin/main:dev/editor-pwa/service-worker.js`)。今いるフォルダから見るなら `:./<道筋>`。
-  - 公開のスクリプト(`scripts/publish.mjs`)は、npm・exe は `dev/`(ROOT)で、git と公開する木はいちばん上(REPO)で扱う。作り場所(`_build-release`・`_publish`)はリポジトリの外(いちばん上の隣)のまま。
+  - 公開のスクリプト(`scripts/publish.mjs`)は、npm・exe は `dev/`(ROOT)で、git と公開する木はいちばん上(REPO)で扱う。作り場所(`_build-release`・`_publish`)はリポジトリの外(いちばん上の隣)のまま。版を出さずに公開ページだけを直すときは `pages <docs/…>`(挙げたファイルだけを写す。スキル monolio-publish)。
     公開用リポジトリも同じ形(いちばん上 = 使う人、`dev/` = 開発する人)になる。入れないのは `dev/node_modules/` と `.claude/`。
   - テストからいちばん上のもの(機能見本・操作ガイド・LICENSE・README)を読むときは `../` を付ける(テストは `dev/` に移ってから流れる。`tests/lib.mjs` の chdir)。
   - WSL の Ubuntu の複製(`~/Monolio`。§4.44)でも、npm・node のコマンドは `~/Monolio/dev` で流す。
@@ -227,3 +229,37 @@
 - 保存していない変更の印(`UnsavedChanges`)と閉じるときの確かめは窓ごと(窓の名前で持つ)。外枠が窓のタブをまとめて `set_unsaved` する(エディタは送らない)。窓を作るコマンドは同期で書くと Windows で止まるので async
 - 新しい窓へ、どのタブを受け取るかは、デスクトップ版は窓の初めのスクリプト(`window.__MONOLIO_TRANSFER__`)、ブラウザ版は URL(`?transfer=`)で渡す
 - exe で Playwright(CDP)に iframe の中の表のセルを押させると、窓の下の端(画面の外)のときに隣のセルが押されることがあった(押す位置の要素は正しいセル。表示の倍率 125%)。exe の確かめのスクリプトは、画面の上の方を押す
+
+---
+
+### 4.90 WebKitGTK で文字が太く見える(透明な層)・クラウドで Linux のデスクトップ版を確かめる(v371。Issue #384)
+
+- **WebKitGTK(Linux のデスクトップ版。2.46 から Skia で描く)は、透明な層に描いた文字をサブピクセルで描けず、濃い灰色の描き方にする**。太字のように見え、見出しは二重の太字に見える。
+  文字のなめらかさがサブピクセル(Ubuntu の既定。GTK の `gtk-xft-rgba=rgb`)のときだけ差が出る。Chromium・WebView2・灰色の設定では起きないので、ふだんのテストや Windows では気づかない。
+  不透明な背景の上の文字は透明な層でも普通に描ける(焦点のあるブロックは白い背景が付くので普通だった)。
+- **透明な層ができる道は3つ。それぞれの決まりを守る**(textPaintLayerSuite が、隠れている要素も含めて計算済みのスタイルで見る):
+  1. sticky・fixed の部品より後(上)に描く要素は、重なりうるとして透明な層へ上げられる → **sticky・fixed の部品は z-index を正にする**(本文より上に描く。z-index:0 では描く順が変わらない)
+  2. 中があふれてスクロールする箱は、中身を別の層に分け、箱の背景はその層に入らない(`background-attachment: local` も効かない) → **スクロールする箱の中の文字の下に、箱の内側の不透明な背景を置く**。
+     スクロールする箱は(透明なら親の背景を)、直下の子は箱の背景を引き継ぐ規則に入れる(保存HTMLにもある箱は document-style.js の `fillScrolled` を定義の隣で使う。保存HTMLは使う機能の CSS だけを入れるので、共通の部分(SHARED_CSS.base)にまとめて置かない。エディタだけの箱は style.css の先頭の規則に足す)。
+     箱の直下の子の背景は transparent・none にせず inherit にする(明示の透明が勝つ)。文字を箱の直下に置かない(内側の要素で包む)。あふれようがない箱にスクロールの指定を書かない
+  3. 位置の指定がある箱がはみ出しを切り抜くと、中の位置の指定がある本文(箇条書き)が透明な層へ回される → **本文を包む箱で、位置の指定と切り抜き(overflow: hidden・clip)を重ねない**
+- **確かめ方**: クラウド(Claude Code の web 版)でも作れる(2026-12-11・12 は apt が通った。通らなければ HANDOVER §4.44 の WSL2 で)。入れたもの: `libwebkit2gtk-4.1-dev` `libxdo-dev` `libssl-dev`
+  `libayatana-appindicator3-dev` `librsvg2-dev` `xvfb` `imagemagick` `webkit2gtk-driver` `fonts-noto-cjk` `fonts-ubuntu`、`cargo install tauri-driver`。
+  Tauri の CLI は Windows 用しかコミットしていないので、`npm run tauri:stage` のあと `src-tauri` で `cargo build --release --features tauri/custom-protocol` を直接流す
+  (`CARGO_TARGET_DIR` を作業用の置き場に。初回 3 分ほど)。`Xvfb :99` の上で `tauri-driver` から立て(`tauri:options` の `args` に文書の道筋)、WebDriver の画面の撮り方で撮る。
+  文書は外枠の iframe の中なので、`#tab-frames iframe:not([hidden])` へ入ってから操作する(linux-e2e.mjs と同じ)。保存HTMLは WebDriver で `file://…` へ移って開ける。
+  `~/.config/gtk-3.0/settings.ini` に `gtk-xft-antialias=1`・`gtk-xft-rgba=rgb`・`gtk-xft-hintstyle=hintslight` を書いてから立てる。
+  太さの判定は、文字の行の箱で、字の縁(半端な濃さの画素)の色の付き方を測る(R・G・B の差の平均。普通の描き方は 80〜110、透明な層の描き方は 10〜15)。インクの量や「色 ÷ インク」は字の大きさで変わるので使わない。
+  箱の端で切れた字は誤って低く出る
+- **クラウドの書体は Ubuntu と違う**: 既定で Inter が system-ui・sans-serif に、日本語は WenQuanYi に当たる(`/etc/fonts/conf.d/56-prefer-inter.conf`)。Ubuntu に寄せるには、
+  Inter・WenQuanYi・IPA の書体のファイルを書体の置き場の外へ移して `fc-cache -f`(DejaVu Sans・Noto Sans CJK になる)。終わったら戻す(全テストは元の書体で流す)。この状態で機能見本を作り直すと Mermaid の図などが変わるので、見本は作り直さない
+- **起動して文書が出ないとき**: 同梱(`src-tauri/stage-frontend.mjs` の `stagedAssets()`。画面が読むファイルは画面から読み取り、それ以外は `OTHER_ASSETS` に並べる)の漏れを疑う。WebDriver の execute で `<script src="x.js?again=…">` を足し、error を拾うと、どのファイルが無い(HTML が返る)かが分かる
+  (CSP で eval は使えない)。appSplitSuite の loadedFilesAreShipped が、index.html・tabs.html の読むファイルと SW・stage の一覧を照らし合わせる
+
+### 4.91 最近使ったファイルの一覧は Rust の側が持つ(v429。Issue #380)
+
+- 一覧は `src-tauri/src/main.rs` の `RecentDocuments` が持ち、アプリの設定のフォルダの `recent-documents.json` に書く(10 件。新しい順)。画面は `recent_documents` で一覧を読み、`open_recent_document` に場所を渡して開く
+- **一覧にある場所しか開かない**: 画面のスクリプトが好きな場所を渡して読めると、`AllowedPaths`(このセッションで開いたか保存したファイルだけ上書きできる)と同じ穴になる。一覧に入るのは、ダイアログ・ドロップ・リンク・コマンドラインで開いたか保存した文書だけ(`remember_document` の1か所で、上書きの許しと一覧の両方に入れる)
+- 見つからなくなったファイルは、開こうとしたときに一覧から外す(メニューには「(見つかりません)」と出す)
+- 確かめ用の exe も、いつもの exe と同じ設定のフォルダを使う(identifier が同じ)。確かめで開いたファイルが一覧に残るので、済んだら「一覧を消す」か `recent-documents.json` を消す(スキル monolio-exe-check)
+- ブラウザ版では出さない(製品はデスクトップ版だけ。CLAUDE.md)

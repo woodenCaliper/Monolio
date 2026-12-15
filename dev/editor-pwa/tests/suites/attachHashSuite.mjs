@@ -361,7 +361,9 @@ export default async function attachHashSuite({ context }) {
     const normalize = (text) => text
       .replace(/<script>[\s\S]*?<\/script\s*>/gi, "")
       .replace(/(<script type="application\/vnd\.single-html-doc\.attachments\+json" id="document-attachments">)[\s\S]*?(<\/script>)/, "$1$2")
-      .replace(/"createdAt": "[^"]*"/, '"createdAt": ""');
+      .replace(/"createdAt": "[^"]*"/, '"createdAt": ""')
+      // 標準の書体は、印刷ではアプリの同梱から読み、保存では使っている字を埋め込む(Issue #387)。入れ方が違うだけなので比べない。
+      .replace(/<style id="document-standard-fonts">[\s\S]*?<\/style>\n?/, "");
     const attachmentsJson = (text) => {
       const match = /id="document-attachments">([\s\S]*?)<\/script>/.exec(text);
       return match ? JSON.parse(match[1]) : null;

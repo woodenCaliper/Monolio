@@ -2,11 +2,12 @@
 // Copyright (C) woodenCaliper
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PORT } from "../lib.mjs";
 
 // ---- app.js を役割ごとのファイルに分ける(Issue #207) ----
 //     (どれかが抜けると、その場所だけでアプリが起動しない・オフラインで開けない)
-const FILES = ["tex-math.js", "table-formula.js", "chart.js", "foreign-paste.js", "suggest-diff.js", "code-highlight.js", "markdown.js", "table-model.js", "diagram.js", "diagram-editor.js"];
+const FILES = ["tex-math.js", "table-formula.js", "chart.js", "foreign-paste.js", "suggest-diff.js", "code-highlight.js", "markdown.js", "table-model.js", "diagram.js", "diagram-editor.js", "diagram-drawio.js"];
 
 function functionNames(source) {
   const names = new Set([...source.matchAll(/^ {2}(?:async )?function\*? ?([A-Za-z0-9_$]+)\(/gm)].map((m) => m[1]));
@@ -30,21 +31,22 @@ export default async function appSplitSuite({ context }) {
     await fresh.goto("http://127.0.0.1:" + PORT + "/");
     await fresh.waitForSelector("#blocks .block-content");
     const text = (path) => readFile(resolve(path), "utf8");
-    const [appJs, formatJs, indexHtml, worker, stage, ...moduleSources] = await Promise.all([
+    const [appJs, formatJs, indexHtml, worker, tabsHtml, ...moduleSources] = await Promise.all([
       text("editor-pwa/app.js"), text("editor-pwa/document-format.js"), text("editor-pwa/index.html"),
-      text("editor-pwa/service-worker.js"), text("src-tauri/stage-frontend.mjs"),
+      text("editor-pwa/service-worker.js"), text("editor-pwa/tabs.html"),
       ...FILES.map((file) => text("editor-pwa/" + file)),
     ]);
 
     // 1) 配る場所の全部に入っている。読み込みの順: tex-math.js → document-format.js(読んだその場で window.TexMath を使う)、
     //    table-formula.js → chart.js(表の計算を使う)→ app.js。foreign-paste.js・suggest-diff.js・markdown.js は document-format.js の後、app.js の前。
     //    code-highlight.js は document-format.js より前(document-format.js が読み込んだその場で create を呼ぶ)。
+    const staged = await (await import(pathToFileURL(resolve("src-tauri/stage-frontend.mjs")).href)).stagedAssets();
     const scripts = [...indexHtml.matchAll(/<script src="\.\/([^"]+)"><\/script>/g)].map((m) => m[1]);
     const at = (file) => scripts.indexOf(file);
     evidence.scripts = scripts;
     evidence.missing = FILES.flatMap((file) => [
       worker.includes('"./' + file + '"') ? null : "service-worker.js:" + file,
-      stage.includes('"' + file + '"') ? null : "stage-frontend.mjs:" + file,
+      staged.includes(file) ? null : "stage-frontend.mjs:" + file,
       at(file) >= 0 ? null : "index.html:" + file,
     ]).filter(Boolean);
     result.splitFilesAreShipped = evidence.missing.length === 0
@@ -55,6 +57,21 @@ export default async function appSplitSuite({ context }) {
       && at("code-highlight.js") < at("document-format.js")
       && at("document-format.js") < at("markdown.js") && at("markdown.js") < at("app.js")
       && at("document-format.js") < at("table-model.js") && at("table-model.js") < at("table-formula.js");
+
+    // 画面が読むファイル(スクリプトとスタイル)は全部、オフラインの控え(SW)とデスクトップ版の同梱に入る。デスクトップ版は同梱の一覧を画面から読み取る
+    // (手で並べた一覧に comments.js・suggest-mode.js を書き忘れ、exe が起動の途中で止まった。2026-12-12。Issue #384)。
+    const loaded = [...new Set([...(indexHtml + tabsHtml).matchAll(/<(?:script[^>]*\ssrc|link rel="stylesheet" href)="\.\/([^"]+)"/g)].map((m) => m[1]))];
+    const workerAssets = [...worker.matchAll(/^\s*"\.\/([^"]+)",/gm)].map((m) => m[1]);
+    evidence.loadedNotShipped = loaded.flatMap((file) => [
+      workerAssets.includes(file) ? null : "service-worker.js:" + file,
+      staged.includes(file) ? null : "stage-frontend.mjs:" + file,
+    ]).filter(Boolean);
+    // SW はブラウザ版のオフライン、stage はデスクトップ版の中身。片方だけに足すと、もう片方だけで動かない。service-worker.js はデスクトップ版が版の表示に読むので stage にだけある。
+    evidence.workerOnly = workerAssets.filter((file) => !staged.includes(file));
+    // 標準の書体(fonts/。約 60MB)は SW の先読みに入れない(製品はデスクトップ版で、ブラウザ版は作るための途中のもの。テストのたびに 60MB を先読みさせない)。
+    evidence.stageOnly = staged.filter((file) => !workerAssets.includes(file) && file !== "service-worker.js" && !file.startsWith("fonts/"));
+    result.loadedFilesAreShipped = loaded.length > 20 && workerAssets.length > 20
+      && evidence.loadedNotShipped.length === 0 && evidence.workerOnly.length === 0 && evidence.stageOnly.length === 0;
 
     const WRAPPERS = { buildChart: "chartTools.buildChart(", chartSourceTable: "window.DocumentChart.chartSourceTable(", chartSampleText: "chartTools.chartSampleText(" };
     const appNames = functionNames(appJs);

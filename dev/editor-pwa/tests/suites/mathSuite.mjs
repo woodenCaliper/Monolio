@@ -527,10 +527,12 @@ export default async function mathSuite({ context }) {
       const canvas = [...document.querySelectorAll("#blocks .block.type-math .math-canvas")]
         .find((item) => item.textContent.includes("klmnop"));
       const errorEl = canvas?.querySelector(".math-error");
-      if (!errorEl?.firstChild) return null;
+      // 文字は枠の中の要素で包まれている(Issue #384)ので、枠の中の最初の文字を使う。
+      const text = errorEl && document.createTreeWalker(errorEl, NodeFilter.SHOW_TEXT).nextNode();
+      if (!text) return null;
       const range = document.createRange();
-      range.setStart(errorEl.firstChild, 5);
-      range.setEnd(errorEl.firstChild, 6);
+      range.setStart(text, 5);
+      range.setEnd(text, 6);
       const rect = range.getBoundingClientRect();
       return { x: rect.left + 1, y: rect.top + rect.height / 2 };
     });

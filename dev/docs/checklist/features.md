@@ -5,7 +5,7 @@
 
 ## 提案(v240。形式 0.8.14)
 
-- AI 向けの案内(docs/format/index.md)の書き戻しの例と提案の例が、そのまま動く(開くと提案が出る) → `aiGuideSnippetAddsSuggestion` `aiGuideExampleOpensAsSuggestions`
+- AI 向けの案内(../docs/format/index.md)の書き戻しの例と提案の例が、そのまま動く(開くと提案が出る) → `aiGuideSnippetAddsSuggestion` `aiGuideExampleOpensAsSuggestions`
 - 保存ファイルの先頭の注釈は、構成の事実と案内へのリンクだけ(書き方の決まりは書かない) → `aiGuideLinkInFile`
 - 人・AI・道具が書いた提案を開くと、本文に差分(消す=赤の取り消し線、足す=緑、足すブロック=仮の行、消すブロック=薄い赤)、右に提案の木。
   上の帯に「提案 N」。id・before の無い提案(AI が書いた形)も開ける → `suggestOpenShowsDiffAndPane`
@@ -209,4 +209,46 @@
 - [ ] 線の曲がりをずらしても、図形を動かすとずれを保って追従する。split で振り分け、bundle で合流、既定は重なる(diagramShiftFollows・diagramSplitSpreads・diagramBundleJoins・diagramOverlapByDefault)
 - [ ] 編集画面の Ctrl+Z は編集画面の中だけ。閉じると文書に書き戻され、文書の Ctrl+Z で丸ごと戻る(diagramEditorUndo・diagramEditorWritesBack・diagramDocumentUndoReverts)
 - [ ] 保存HTMLに描いた SVG が入る(diagramSavedHtmlShowsSvg)。色・数に属性を抜ける値を入れても SVG に出さない(diagramRejectsBadValues)
+- [ ] 色(Issue #368): 右の設定は本文と同じ「A」の色のボタン1つ(見本を常には出さない)。押すと塗り・線・文字の色の一覧が開き、選ぶとコードに本文の色の名前で入って閉じる。「色を既定に戻す」・もう一度押す・Esc で閉じる。作図の色は本文の色の一覧と同じ値(塗り=背景の色、線と文字=文字の色)。前の amber・coral も描ける。本文の色に青緑(teal)がある(diagramColorSuite)
+- [ ] 線の種類: 道具の直線(L)・直線矢印・カギ線矢印(A)・曲線矢印で、その種類の線が引ける(diagramTool*)。線の右クリックの「直線コネクタ」「カギ線コネクタ」「曲線コネクタ」で変わり、今の種類に印が付く。線を引いて消した・戻したあとでも、押した線を選べる(diagramConnectorMenu*)
+- [ ] 線の端の吸い付き(Issue #367): 角(四角は四隅・ひし形と三角は頂点・楕円は斜め 45°)・辺の真ん中・1/4 と 3/4 に吸い付き、それ以外の縁は落とした所の割合で付く。内側は中心へ。Alt の間は吸い付かない。大きさを変えても割合を保つ。割合はコードに 3 桁で書く。1つ選んだ図形のつなぐ点は辺の外へずらし、辺の真ん中の取っ手を押せる(diagramSnapSuite)。カギ線はつないだ図形の中を通らない(diagramOrthoAvoidsOwnBoxes)
+- [ ] グループ(Issue #366): Ctrl+G・ボタンでグループにし、押すとまとめて選んで動く。もう一度押すと中の1つ。入れ子は外側から1段ずつ入る。Ctrl+Shift+G で今の段だけ解く。外枠の取っ手で中の図形を同じ比率で拡大縮小。写すと別の名前のグループ。消して1つになったグループは解く。右クリックのメニューからもグループ化・グループ解除。右クリックのメニューとキー(Ctrl+] / Ctrl+[、Shift で最前面・最背面)で重なりの順を変える(diagramOrderFromMenuAndKeys)。範囲で選ぶ: 左から右は全部入ったものだけ、右から左は触れたものも(緑の点線。グループは丸ごと)(diagramMarqueeDirection)。図形のダブルクリックで文字を直し、Ctrl+Enter で確定(diagramDoubleClickEditsText)。style には group を書けない(diagramGroupSuite)
+- [ ] draw.io から貼る(Issue #372): デスクトップ版の Ctrl+C(URL 符号化)・ブラウザ版のメニューのコピー(生の XML)・圧縮した .drawio の中身を読む。形・色(本文の色のいちばん近い色)・グループ・線の種類と端の形・辺の割合・線の文字・三角の向き・スイムレーン → 枠を移し、無い形は四角にして数を出す。今見ている所の真ん中に貼り、1回で戻せる。draw.io でない文字のときは作図の中で写したものを貼る。コードの欄では変換しない(diagramDrawioSuite)
+- [ ] 作図の画像(Issue #372): `shape="image", file="<添付の id>"` を描く(絵は添付から入れる。文字は下。安全でない id は受けない。file の無い画像は点線の枠)。編集画面に画像を貼る・落とすと文書の添付になり、同じ画像は同じ添付。文書・保存HTMLで絵が出る。保存しても画像の添付が消えない(blockAttachmentIds)。draw.io の埋め込み画像は画像に、URL の画像は四角。添付メニューでは「作図の画像 N 個」の閉じたまとまり(diagramImageSuite)
 - [ ] 手で: 線の端をドラッグして別の図形・辺の決めた場所へ付け替えられる。右の設定の経路・両端の形・角の丸め・交差の飛び越えが絵に出る。Windows の exe で Alt を押して離してもメニューに注目が移らない(未確認なら PR に書く)
+
+## コメント(v368。保存形式 2.5。Issue #185)
+- [ ] 文字を選んで吹き出しのボタン・Ctrl+Shift+M で、右の一覧に書きかけの欄。初回は名前も聞き、覚える(commentDraftOpensWithNameField・commentNameRemembered)
+- [ ] 送ると本文に黄色の印、一覧に話、上の帯に「💬 コメント N」。保存は区切りの comments と最上位の comments・版 2.5(commentTextAddsMarkAndThread・commentToggleShowsCount・commentSavedAsRunsAndList)
+- [ ] 返信は Enter、Shift+Enter は改行(commentReplyAppends)。文字を選ばずに付けるとブロック全体へ(commentBlockHasNoMark)。表のセルの文字はブロック全体へ(commentTableCellBecomesBlockComment)
+- [ ] 畳むと一覧が消え、行の右に 💬 件数(文字に重ならない)。押すと小さな窓。返信・Esc・本文の印を押しても開く。帯のボタンで一覧に戻る(commentFold*・commentBubble*・commentPopoverReply・commentEscapeClosesPopover・commentMarkClickOpensPopover・commentToggleReopensPane)
+- [ ] 解決で一覧から外れ印の色が消える。解決済みから開き直せる。編集・削除(最初を消すと話ごと、印も外れる)・Undo で戻る(commentResolveHidesMark・commentReopen・commentEdit・commentDeleteRemovesMark・commentDeleteUndo)
+- [ ] 保存して開き直しても残る。ほかのページの話から移れる。書式を消しても残る。貼り付けには持っていかない(commentRoundTrip・commentOtherPageListed・commentSurvivesClearFormatting・commentPasteDropsMarks)
+- [ ] ほかの右の窓を開くと一覧は隠れて 💬。800px では一覧が本文の下(commentPaneYieldsToOtherPanes・commentPaneBelowWhenNarrow)
+- [ ] 開くときの直し(形の悪い話・重なった id・空の書き込み・印の id)。外で足されたコメント・返信を取り込み、二重にしない(commentNormalize*・commentMarkSanitized・commentRunsMerge・commentExternal*)
+- [ ] 手で: 長い話・たくさんの話で一覧がスクロールし、頭(コメント・タブ・畳む)が上に残る。日本語入力の確定の Enter で送らない
+- 未確認: デスクトップ版(exe)・Linux
+
+## 提案モード(v369)
+- [ ] 上の帯の「提案モード」で入ると紫に点き、案内の帯に名前(コメントと同じ)。題名は書けない(suggestModeTurnsOnWithBand・suggestModeBandShowsName)
+- [ ] 打っている間は本文のまま、ほかのブロックへ移ると提案(本文は元のまま、差分が重なり右に一覧)(suggestModeWaitsWhileTyping・suggestModeTurnsEditIntoSuggestion・suggestModeShowsDiffLikeAi)
+- [ ] 表のセル・Enter で足した段落も同じ提案に。メニューで消すと消す提案(suggestModeCollectsCellAndNewBlock・suggestModeDeleteBecomesSuggestion)
+- [ ] Ctrl+Z で最後の提案が消え、もう一度で前の提案も消える(打っていた途中には戻らない)。Ctrl+Y で戻る(suggestModeUndoRemovesLastSuggestion・suggestModeUndoSkipsTypingSteps・suggestModeRedoBringsSuggestionBack)
+- [ ] 採用は書き換えと見ない。打ちかけの保存は提案になる。終えるとふつうに書き換える(suggestModeAcceptIsNotAnEdit・suggestModeSaveKeepsTypingAsSuggestion・suggestModeEndsAndEditsDirectly)
+- [ ] 機能見本でブロックを渡り歩くだけでは提案ができない(suggestModeNoSpuriousSuggestionsOnSample)
+- [ ] 手で: 800px で案内の帯が折り返して収まる。ページを足す・並べ替えると戻って知らせる。日本語入力の途中で提案に変わらない
+- 未確認: デスクトップ版(exe)・Linux
+
+
+## 画像を図として編集する(v424。保存形式 2.6)
+- [ ] 画像のブロックのメニュー・拡大表示の帯の「図として編集する」で作図に変わり、編集画面が開く。見えていた大きさのまま。文書の Ctrl+Z 1回で戻る(imageEditEntryMakesDiagram・imageEditEntryKeepsShownSize・imageEditEntryUndoesInOneStep・imageEditEntryInBlockMenu)
+- [ ] 回転の取っ手で回り、90° の近くで吸い付く。斜めは吸い付かない(imageEditRotateSnapsTo90・imageEditRotateFreeAwayFromSnap)
+- [ ] 画像は比を保って大きさが変わる(imageEditResizeKeepsRatio)。切り抜きは右クリックから(ダブルクリックでは入らない)、倍率は変わらない、中をドラッグで範囲ごと動く。Enter で終える(imageEditCropFromRightClickNotDoubleClick・imageEditCropKeepsScale・imageEditCropMovesWithoutResize・imageEditCropEndsWithEnter)
+- [ ] 蛍光ペンでなぞると明るい黄の太い線(乗算)、ペンは濃い細い線。なぞっている間も色が見える。道具のまま。コードの往復。画像のダブルクリックで文字の欄が出ない(imageEditPenDrawsStroke・imageEditPlainPenTool・imageEditInkShowsWhileDrawing・imageEditPenDrawsLightStroke・imageEditPlainPenDrawsDarkStroke・imageEditPenCodeRoundTrips)
+- [ ] コードの crop の往復・おかしな値は読まない・切り抜きの無い画像は前と同じ絵(imageEditCropCodeRoundTrips・imageEditCropRejectsBadValues・imageEditPlainImageUnchanged)
+- [ ] ぼかしは先に描いた画像だけを写す。注意が設定欄に出る(imageEditBlurCopiesImageUnder・imageEditBlurIgnoresImagesAbove・imageEditBlurToolAndWarning)
+- [ ] 道具は上の帯にまとまり、図形・線・ペンは一覧が開く(図形の一覧にフローチャートの段)。書式オプションはふだん閉じ、幅は境目のドラッグで変わり、ダブルクリックで戻る(imageEditToolsInTopBar・imageEditPaneWidthsResizable)。Esc では編集画面を閉じない(imageEditEscDoesNotClose)。図形の文字は形のまま直す(diagramTextEditKeepsShape)
+- [ ] 透明度 40% で不透明度 0.6(imageEditOpacityField)
+- [ ] 右クリックの「画像に焼き込む」で図形が消え、画像が新しい添付に。保存すると元の画像は消え、保存のあとでも Ctrl+Z で戻る(imageEditBakeReplacesImage・imageEditBakeDropsOriginalOnSave・imageEditUndoBakeAfterSave)
+- [ ] 手で: 回した画像の切り抜き・大きさ変更で反対の辺がずれない。800px でも設定欄と取っ手が使える
+- 未確認: デスクトップ版(exe)・Linux。回した図形のつなぐ点は回転を見ない(前から)

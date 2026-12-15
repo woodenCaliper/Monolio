@@ -160,7 +160,7 @@ export default async function blockMenuSuite({ context }) {
     const tableMenu = await menuShape();
     result.blockMenuHidesConvertForStructuralBlock = (await menuOpen())
       && tableMenu.sections.length === 1 && tableMenu.sections[0] === "操作"
-      && tableMenu.actions.join(",") === "duplicate,copy-block-link,moveup,movedown,caption,database,delete";
+      && tableMenu.actions.join(",") === "duplicate,copy-block-link,comment,moveup,movedown,caption,database,delete";
     await fresh.keyboard.press("Escape");
     await fresh.waitForTimeout(150);
 

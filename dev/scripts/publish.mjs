@@ -12,6 +12,10 @@
 //     タグ v<版> を付けて push し、配布物を付けたリリースを下書きで作る。下書きを確かめて公開するのはユーザー。
 //     --replace: 公開する前(公開用が非公開で、リリースがすべて下書き)に限り、前の下書き・タグ・コミットを捨てて作り直す。
 //
+//   node scripts/publish.mjs pages <docs/…> [--push]
+//     版を出さずに、挙げた docs/ の下のファイル(GitHub Pages のページ)だけを公開用の main へ写す。--push が無ければ差分を見せて止まる。
+//     --push で写すときも MONOLIO_PUBLISH=1 とユーザーの許可が要る。
+//
 // 公開用の中身は、開発用のコミットの木から scripts/public-files.mjs の PRIVATE_PATHS を除いたもの(手で直さない)。
 // 公開用の履歴は開発用とつながない(開発用の履歴は送らない)。公開用の main は上書きしない(前の公開の上に足すだけ)。
 
@@ -229,6 +233,51 @@ function push() {
   console.log(`\n公開用の main に ${publicCommit.slice(0, 7)} を足し、${tag} のリリースを下書きで作りました。下書きを確かめて公開するのはユーザーです。`);
 }
 
+// GitHub Pages のページだけを、版を出さずに公開用へ写す。リリースのたびに全部を写す道しか無く、ページのリンク切れ
+// (2026-12-15。保存ファイルの注釈が指す docs/format/ が 404)を直すだけで、出していない機能のソースまで公開することになったため。
+// 写すのは名前を挙げた docs/ の下のファイルだけ(docs/ を丸ごと写すと、出した版より新しい機能見本・操作ガイドが出てしまう)。
+// 写す元は開発用の origin/main(作業用フォルダから流せるよう、手元の main は見ない)。公開用の main に1コミット足すだけで、タグ・リリースは作らない。
+function pages() {
+  const files = flags.filter((flag) => !flag.startsWith("--"));
+  if (!files.length) fail("写すファイルを挙げてください(例: docs/format/index.md)");
+  const outside = files.filter((file) => !/^docs\/[^]+/.test(file) || file.includes(".."));
+  if (outside.length) fail(`docs/ の下のファイルだけを写せます: ${outside.join(", ")}`);
+  git(["fetch", "-q", "origin", "main"]);
+  const source = git(["rev-parse", "origin/main"]);
+  git(["fetch", "-q", PUBLIC_URL, "+refs/heads/main:refs/remotes/public/main"]);
+  const parent = git(["rev-parse", "refs/remotes/public/main"]);
+  const indexFile = path.join(PUBLISH_ROOT, `index-${process.pid}`);
+  fs.mkdirSync(PUBLISH_ROOT, { recursive: true });
+  const indexEnv = { ...process.env, GIT_INDEX_FILE: indexFile };
+  let tree;
+  try {
+    git(["read-tree", parent], { env: indexEnv });
+    for (const file of files) {
+      const entry = git(["ls-tree", source, "--", file]);
+      const match = entry.match(/^(\d+) blob ([0-9a-f]+)\t/);
+      if (!match) fail(`開発用の main に ${file} がありません`);
+      git(["update-index", "--add", "--cacheinfo", `${match[1]},${match[2]},${file}`], { env: indexEnv });
+    }
+    tree = git(["write-tree"], { env: indexEnv });
+  } finally {
+    fs.rmSync(indexFile, { force: true });
+  }
+  const changed = git(["diff", "--stat", parent, tree]);
+  if (!changed) { console.log("公開用と同じ中身です。写すものはありません"); return; }
+  console.log(`写す元: 開発用 ${source.slice(0, 7)} / 公開用の main ${parent.slice(0, 7)} に足す差分:\n${changed}`);
+  if (!flags.includes("--push")) { console.log("\nまだ何も送っていません。ユーザーの許可を得てから MONOLIO_PUBLISH=1 と --push を付けて流します。"); return; }
+  if (process.env.MONOLIO_PUBLISH !== "1") fail("公開用への push です。ユーザーの許可を得てから MONOLIO_PUBLISH=1 を付けて流してください");
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: PUBLIC_AUTHOR.name, GIT_AUTHOR_EMAIL: PUBLIC_AUTHOR.email,
+    GIT_COMMITTER_NAME: PUBLIC_AUTHOR.name, GIT_COMMITTER_EMAIL: PUBLIC_AUTHOR.email,
+  };
+  const publicCommit = git(["commit-tree", tree, "-p", parent, "-m", `公開ページを更新: ${files.join(", ")}`], { env });
+  run("git", ["push", PUBLIC_URL, `${publicCommit}:refs/heads/main`]);
+  console.log(`\n公開用の main に ${publicCommit.slice(0, 7)} を足しました(タグ・リリースは作っていません)。`);
+}
+
 if (command === "build") build();
 else if (command === "push") push();
-else fail("使い方: node scripts/publish.mjs build [--skip-tests] / MONOLIO_PUBLISH=1 node scripts/publish.mjs push [--replace]");
+else if (command === "pages") pages();
+else fail("使い方: node scripts/publish.mjs build [--skip-tests] / MONOLIO_PUBLISH=1 node scripts/publish.mjs push [--replace] / node scripts/publish.mjs pages <docs/…> [--push]");

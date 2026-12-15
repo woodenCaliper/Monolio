@@ -119,6 +119,8 @@ export default async function renderUnify3Suite({ browser }) {
           const strip = (root) => {
             const copy = root.cloneNode(true);
             copy.querySelectorAll(runtimeParts.join(",")).forEach((node) => node.remove());
+            // 作図の画像の絵(href)は、img の src と同じく、描いたあとに添付から入れる(保存HTMLでは開いたときにランタイムが入れる。Issue #372)。
+            copy.querySelectorAll("image[data-attachment-image]").forEach((node) => node.removeAttribute("href"));
             for (const node of [copy, ...copy.querySelectorAll("*:not(svg, svg *)")]) {
               attrs.forEach((name) => node.removeAttribute(name));
               [...classes, ...runtimeClasses].forEach((name) => node.classList?.remove(name));

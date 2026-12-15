@@ -26,6 +26,61 @@ fn remember_path(allowed: &AllowedPaths, path: &Path) {
     }
 }
 
+/// The recently used documents for the File menu (Issue #380), newest first. The list is kept here and not in the page, and
+/// `open_recent_document` only reads a path that is in it, so a script in the page cannot name an arbitrary file to read: only
+/// documents the user opened or saved through a dialog, a drop, a link or the command line ever get in.
+/// It is written to the app's config folder so it survives a restart; a list that cannot be read or written only means an empty menu.
+#[derive(Default)]
+struct RecentDocuments {
+    file: Mutex<Option<PathBuf>>,
+    list: Mutex<Vec<PathBuf>>,
+}
+
+const RECENT_LIMIT: usize = 10;
+
+fn load_recent(recent: &RecentDocuments, file: PathBuf) {
+    let saved: Vec<String> = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    if let Ok(mut list) = recent.list.lock() {
+        *list = saved.into_iter().map(PathBuf::from).take(RECENT_LIMIT).collect();
+    }
+    if let Ok(mut slot) = recent.file.lock() {
+        *slot = Some(file);
+    }
+}
+
+fn save_recent(recent: &RecentDocuments, list: &[PathBuf]) {
+    let Some(file) = recent.file.lock().ok().and_then(|slot| slot.clone()) else {
+        return;
+    };
+    let paths: Vec<String> = list.iter().map(|path| path.to_string_lossy().to_string()).collect();
+    if let Ok(text) = serde_json::to_string(&paths) {
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = write_file_atomically(&file, text.as_bytes());
+    }
+}
+
+fn note_recent(recent: &RecentDocuments, path: &Path) {
+    let key = path_key(path);
+    let Ok(mut list) = recent.list.lock() else {
+        return;
+    };
+    list.retain(|item| path_key(item) != key);
+    list.insert(0, key);
+    list.truncate(RECENT_LIMIT);
+    save_recent(recent, &list);
+}
+
+/// Every way a document comes in or goes out through a dialog, a drop, a link or the command line ends here, so the save gate and the File menu's list stay the same set.
+fn remember_document(allowed: &AllowedPaths, recent: &RecentDocuments, path: &Path) {
+    remember_path(allowed, path);
+    note_recent(recent, path);
+}
+
 fn is_allowed_path(allowed: &AllowedPaths, path: &Path) -> bool {
     allowed
         .0
@@ -123,6 +178,7 @@ fn document_stamp(allowed: tauri::State<'_, AllowedPaths>, path: String) -> Resu
 async fn save_document_as(
     app: tauri::AppHandle,
     allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
     suggested_name: String,
     contents: String,
 ) -> Result<Option<String>, String> {
@@ -138,7 +194,7 @@ async fn save_document_as(
     };
     let path = picked.into_path().map_err(|error| error.to_string())?;
     write_file_atomically(&path, contents.as_bytes())?;
-    remember_path(&allowed, &path);
+    remember_document(&allowed, &recent, &path);
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
@@ -232,6 +288,7 @@ fn shell_open_url(_url: &str) -> Result<(), String> {
 #[tauri::command]
 fn write_document(
     allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
     path: String,
     contents: String,
 ) -> Result<String, String> {
@@ -240,6 +297,7 @@ fn write_document(
         return Err("このファイルには保存できません(このセッションで開いたか保存したファイルだけ上書きできます)".to_string());
     }
     write_file_atomically(path, contents.as_bytes())?;
+    note_recent(&recent, path);
     file_stamp(path)
 }
 
@@ -247,6 +305,7 @@ fn write_document(
 async fn read_document(
     app: tauri::AppHandle,
     allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
 ) -> Result<Option<OpenedDocument>, String> {
     let picked = app
         .dialog()
@@ -260,7 +319,7 @@ async fn read_document(
     let path = picked.into_path().map_err(|error| error.to_string())?;
     let contents = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let stamp = file_stamp(&path).ok();
-    remember_path(&allowed, &path);
+    remember_document(&allowed, &recent, &path);
     let name = path
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
@@ -277,6 +336,7 @@ async fn read_document(
 #[tauri::command]
 fn read_linked_document(
     allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
     base: String,
     href: String,
 ) -> Result<OpenedDocument, String> {
@@ -297,7 +357,7 @@ fn read_linked_document(
     }
     let contents = std::fs::read_to_string(&target).map_err(|error| error.to_string())?;
     let stamp = file_stamp(&target).ok();
-    remember_path(&allowed, &target);
+    remember_document(&allowed, &recent, &target);
     let name = target
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
@@ -321,6 +381,61 @@ struct OpenedDocument {
     name: String,
     contents: String,
     stamp: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct RecentDocument {
+    path: String,
+    name: String,
+    exists: bool,
+}
+
+fn file_name_of(path: &Path) -> String {
+    path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn recent_documents(recent: tauri::State<'_, RecentDocuments>) -> Vec<RecentDocument> {
+    let list = recent.list.lock().map(|list| list.clone()).unwrap_or_default();
+    list.iter()
+        .map(|path| RecentDocument { path: display_path(path), name: file_name_of(path), exists: path.is_file() })
+        .collect()
+}
+
+/// Reads only a path that is in the recent list (see `RecentDocuments`). A file that is gone is dropped from the list, so the menu does not keep offering it.
+#[tauri::command]
+fn open_recent_document(
+    allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
+    path: String,
+) -> Result<OpenedDocument, String> {
+    let found = recent
+        .list
+        .lock()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .find(|item| display_path(item) == path)
+        .cloned()
+        .ok_or_else(|| "最近使ったファイルの一覧にありません".to_string())?;
+    if !found.is_file() {
+        if let Ok(mut list) = recent.list.lock() {
+            list.retain(|item| item != &found);
+            save_recent(&recent, &list);
+        }
+        return Err(format!("見つかりません(移動したか消された可能性があります): {}", display_path(&found)));
+    }
+    let contents = std::fs::read_to_string(&found).map_err(|error| error.to_string())?;
+    let stamp = file_stamp(&found).ok();
+    remember_document(&allowed, &recent, &found);
+    Ok(OpenedDocument { path: display_path(&found), name: file_name_of(&found), contents, stamp })
+}
+
+#[tauri::command]
+fn clear_recent_documents(recent: tauri::State<'_, RecentDocuments>) {
+    if let Ok(mut list) = recent.list.lock() {
+        list.clear();
+        save_recent(&recent, &list);
+    }
 }
 
 /// The document handed to the app from outside (Issue #329). Kept here until the editor takes it, so a request that arrives before the page has loaded is not lost.
@@ -465,6 +580,7 @@ fn requested_path_from_args<S: AsRef<str>>(args: &[S]) -> Option<PathBuf> {
 #[tauri::command]
 fn take_requested_document(
     allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
     requested: tauri::State<'_, RequestedDocument>,
     open: bool,
 ) -> Result<Option<OpenedDocument>, String> {
@@ -474,13 +590,77 @@ fn take_requested_document(
     };
     let contents = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let stamp = file_stamp(&path).ok();
-    remember_path(&allowed, &path);
+    remember_document(&allowed, &recent, &path);
     let name = path
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_default();
     let shown = display_path(&path);
     Ok(Some(OpenedDocument { path: shown, name, contents, stamp }))
+}
+
+/// The fonts installed on this PC (Issue #400). The page picks a font by family name and, when saving, cuts the characters it uses
+/// out of the font file. The page names a face only by the id this list gave it, so a script cannot read an arbitrary file.
+/// Scanning the system fonts takes a moment, so it happens on first use and is kept.
+#[derive(Default)]
+struct SystemFonts(Mutex<Option<fontdb::Database>>);
+
+fn with_system_fonts<T>(fonts: &SystemFonts, read: impl FnOnce(&fontdb::Database) -> T) -> Result<T, String> {
+    let mut slot = fonts.0.lock().map_err(|error| error.to_string())?;
+    let database = slot.get_or_insert_with(|| {
+        let mut database = fontdb::Database::new();
+        database.load_system_fonts();
+        database
+    });
+    Ok(read(database))
+}
+
+#[tauri::command]
+async fn system_font_families(fonts: tauri::State<'_, SystemFonts>) -> Result<Vec<String>, String> {
+    with_system_fonts(&fonts, |database| {
+        let mut names: Vec<String> = database.faces().filter_map(|face| face.families.first().map(|(name, _)| name.clone())).collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        names
+    })
+}
+
+#[derive(serde::Serialize)]
+struct SystemFontFace {
+    id: String,
+    index: u32,
+    weight: u16,
+    italic: bool,
+    size: u64,
+}
+
+/// The face the browser would draw for this family, weight and style (the closest one, as CSS does).
+#[tauri::command]
+async fn system_font_face(fonts: tauri::State<'_, SystemFonts>, family: String, weight: u16, italic: bool) -> Result<Option<SystemFontFace>, String> {
+    with_system_fonts(&fonts, |database| {
+        let style = if italic { fontdb::Style::Italic } else { fontdb::Style::Normal };
+        let query = fontdb::Query { families: &[fontdb::Family::Name(&family)], weight: fontdb::Weight(weight), stretch: fontdb::Stretch::Normal, style };
+        let id = database.query(&query)?;
+        let face = database.face(id)?;
+        let size = match &face.source {
+            fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0),
+            fontdb::Source::Binary(data) => data.as_ref().as_ref().len() as u64,
+        };
+        Some(SystemFontFace { id: format!("{id:?}"), index: face.index, weight: face.weight.0, italic: face.style != fontdb::Style::Normal, size })
+    })
+}
+
+/// Raw bytes, not JSON: a font file is megabytes.
+#[tauri::command]
+async fn read_system_font(fonts: tauri::State<'_, SystemFonts>, id: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = with_system_fonts(&fonts, |database| {
+        let face = database.faces().find(|face| format!("{:?}", face.id) == id)?;
+        match &face.source {
+            fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => std::fs::read(path).ok(),
+            fontdb::Source::Binary(data) => Some(data.as_ref().as_ref().to_vec()),
+        }
+    })?;
+    bytes.map(tauri::ipc::Response::new).ok_or_else(|| "この書体のファイルを読めません".to_string())
 }
 
 /// The files of the last drop on the window (Issue #347). Only the OS drop event fills it, so a script in the page cannot name an arbitrary file to read.
@@ -509,6 +689,7 @@ struct DroppedDocument {
 #[tauri::command]
 fn open_dropped_document(
     allowed: tauri::State<'_, AllowedPaths>,
+    recent: tauri::State<'_, RecentDocuments>,
     dropped: tauri::State<'_, DroppedFiles>,
     path: String,
 ) -> Result<DroppedDocument, String> {
@@ -516,7 +697,7 @@ fn open_dropped_document(
     if !is_html_path(&path) {
         return Err("HTML の文書だけ開けます".to_string());
     }
-    remember_path(&allowed, &path);
+    remember_document(&allowed, &recent, &path);
     let stamp = file_stamp(&path).ok();
     Ok(DroppedDocument { path: display_path(&std::fs::canonicalize(&path).unwrap_or(path)), stamp })
 }
@@ -555,6 +736,8 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AllowedPaths::default())
+        .manage(RecentDocuments::default())
+        .manage(SystemFonts::default())
         .manage(RequestedDocument(Mutex::new(launch_request)))
         .manage(UnsavedChanges::default())
         .manage(DroppedFiles::default())
@@ -584,6 +767,12 @@ fn main() {
             _ => {}
         })
         .setup(|_app| {
+            {
+                use tauri::Manager;
+                if let Ok(folder) = _app.path().app_config_dir() {
+                    load_recent(&_app.state::<RecentDocuments>(), folder.join("recent-documents.json"));
+                }
+            }
             // Point monolio:// at this exe (HKCU on Windows, a .desktop file on Linux), so the link also works for a
             // copy that was not installed (the installer registers it too). A failure only means the button won't work.
             #[cfg(any(windows, target_os = "linux"))]
@@ -593,7 +782,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![save_document_as, save_attachment, open_url, write_document, document_stamp, read_document, read_linked_document, confirm_discard, take_requested_document, set_unsaved, open_dropped_document, read_dropped_file, open_tab_window])
+        .invoke_handler(tauri::generate_handler![save_document_as, save_attachment, open_url, write_document, document_stamp, read_document, read_linked_document, confirm_discard, take_requested_document, set_unsaved, open_dropped_document, read_dropped_file, open_tab_window, recent_documents, open_recent_document, clear_recent_documents, system_font_families, system_font_face, read_system_font])
         .run(tauri::generate_context!())
         .expect("failed to run the Monolio window");
 }

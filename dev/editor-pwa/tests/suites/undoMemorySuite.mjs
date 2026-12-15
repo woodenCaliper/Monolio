@@ -2,7 +2,7 @@
 // Copyright (C) woodenCaliper
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DOWNLOADS, FONT_FAMILY, FONT_FIXTURE, OUT, PORT, insertBlock, openMenu, pickFont, sha256 } from "../lib.mjs";
+import { DOWNLOADS, FONT_FAMILY, FONT_FIXTURE, OUT, PORT, insertBlock, openMenu, pickFont, usePcFonts } from "../lib.mjs";
 
 // ---- Undo の履歴が添付の中身を写さない(v221) ----
 // v218 までは編集のまとまりごとに文書全体(添付の base64 込み)を JSON で複製し、文字列とオブジェクトの両方で
@@ -16,6 +16,7 @@ export default async function undoMemorySuite({ context }) {
   let opened = 0;
   let saved = 0;
   try {
+    await usePcFonts(fresh, [{ family: FONT_FAMILY, path: FONT_FIXTURE }]);
     await fresh.goto(`http://127.0.0.1:${PORT}/`);
     await fresh.waitForSelector("#blocks .block-content");
     const cdp = await context.newCDPSession(fresh);
@@ -163,14 +164,7 @@ export default async function undoMemorySuite({ context }) {
     };
 
     // ---- C) 埋め込みフォントを消して Undo すると、中身ごと戻る ----
-    const fontHash = sha256(await readFile(FONT_FIXTURE));
     await openLiteral([{ id: "f1", type: "paragraph", text: "font host" }]);
-    const chooser = fresh.waitForEvent("filechooser");
-    await openMenu(fresh, "files");
-    await fresh.locator("#embed-font").click();
-    await (await chooser).setFiles(FONT_FIXTURE);
-    await fresh.waitForFunction((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY, { timeout: 5000 }).catch(() => {});
-    await fresh.keyboard.press("Escape");
     await fresh.locator('#blocks .block-content[data-id="f1"]').click();
     await insertBlock(fresh);
     await fresh.keyboard.type("undo font sample");
@@ -197,16 +191,15 @@ export default async function undoMemorySuite({ context }) {
       await fresh.keyboard.press("Control+z");
       await fresh.waitForTimeout(200);
     }
-    await fresh.waitForFunction((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY, { timeout: 5000 }).catch(() => {});
-    const fontRegistered = await fresh.evaluate((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY);
     const fontRestored = await savedDocument();
-    const fontBytesOk = (doc) => {
+    // 保存で入った書体の中身(使っている字だけ。Issue #400)が、消して Undo したあとも同じ中身で戻る。
+    const fontHashOf = (doc) => {
       const font = doc.fonts.find((item) => item.family === FONT_FAMILY);
-      const attachment = font && doc.attachments.find((item) => item.id === font.attachmentId);
-      return Boolean(attachment) && attachment.hash === fontHash;
+      return font && doc.attachments.find((item) => item.id === font.attachmentId)?.hash;
     };
-    result.undoFontDeleteRestoresBytes = fontBytesOk(fontBefore) && !fontDeleted.fonts.length && fontRegistered && fontBytesOk(fontRestored);
-    result.undoFontEvidence = { before: fontBefore.fonts, deleted: fontDeleted.fonts, restored: fontRestored.fonts, fontRegistered, fontHash, attachments: fontRestored.attachments };
+    const fontHash = fontHashOf(fontBefore);
+    result.undoFontDeleteRestoresBytes = Boolean(fontHash) && !fontDeleted.fonts.length && fontHashOf(fontRestored) === fontHash;
+    result.undoFontEvidence = { before: fontBefore.fonts, deleted: fontDeleted.fonts, restored: fontRestored.fonts, fontHash, attachments: fontRestored.attachments };
     return result;
   } finally {
     await fresh.close();

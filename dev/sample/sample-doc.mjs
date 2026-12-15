@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) woodenCaliper
 // 機能見本の文書。**保存形式 2.0 の JSON で書く**(docs/format-2.0-design.md §7)。build-sample.mjs が読み、アプリの読み込み(fmt.documentOf)に通して文書にする。
-// 機能を足したら、ここに使う例を足し、sample-strings.mjs に英語を足す(CLAUDE.md「機能見本」)。
+// 機能を足したら、ここに使う例を足し、sample-strings.mjs に英語を足す(スキル monolio-docs-build)。
 
 export const PAGES = [
   {
@@ -30,6 +30,10 @@ export const PAGES = [
           { text: "背景色(マーカー)", background: "#fff3a3" },
           "、",
           { text: "大きな文字", size: 20 },
+          "、",
+          { text: "細い文字(W3)", weight: 300 },
+          "、",
+          { text: "やや太い文字(W6)", weight: 600 },
           "、",
           { text: "書体の変更(Serif)", font: "serif" },
           "。",
@@ -552,16 +556,19 @@ export const PAGES = [
         type: "mermaid",
         text: "sequenceDiagram\n  participant U as 利用者\n  participant P as Monolio\n  participant F as 保存ファイル\n  U->>P: 図のコードを書く\n  P->>P: Mermaid で SVG を描く\n  U->>P: 保存(Ctrl+S)\n  P->>F: SVG とコードを書き込む\n  Note over F: Mermaid なしで図が見える",
       },
-      { id: "b-diagramdesc", type: "paragraph", text: "作図: 図形・文字・線を自由に置いた図です(/作図 で入れる)。ダブルクリックで画面いっぱいの編集画面が開き、図形をドラッグで動かすと、つないだ線がついて来ます。中身は短いコードで、コードを直しても絵が変わります(AI にも書かせやすい形)。Alt を押しながら動かすと、格子やほかの図形への吸い付きが切れます。" },
-      { id: "dg-usecase", type: "diagram", text: "canvas(jump=\"arc\")\nstyle(\"uc\", shape=\"rounded\", fill=\"teal\")\nbox(\"user\", \"利用者\", x=0, y=90, shape=\"person\")\nbox(\"admin\", \"管理者\", x=0, y=230, shape=\"person\")\nbox(\"sys\", \"Monolio\", x=120, y=0, w=420, h=320, shape=\"frame\", stroke=\"gray\", dash=True)\nbox(\"edit\", \"文書を書く\", x=160, y=40, cls=\"uc\")\nbox(\"draw\", \"図を描く\", x=160, y=130, cls=\"uc\")\nbox(\"share\", \"HTMLで渡す\", x=380, y=130, cls=\"uc\")\nbox(\"pub\", \"公開する\", x=160, y=240, cls=\"uc\", fill=\"amber\")\nline(\"user\", \"edit\")\nline(\"user\", \"draw\")\narrow(\"draw\", \"share\", \"保存\", end=\"open\")\narrow(\"edit\", \"share\", route=\"ortho\", round=8, shift=[20])\nline(\"admin\", \"pub\", dash=True)", caption: "使い方の図(作図)" },
+      { id: "b-diagramdesc", type: "paragraph", text: "作図: 図形・文字・線を自由に置いた図です(/作図 で入れる)。ダブルクリックで画面いっぱいの編集画面が開き、図形をドラッグで動かすと、つないだ線がついて来ます。中身は短いコードで、コードを直しても絵が変わります(AI にも書かせやすい形)。Alt を押しながら動かすと、格子やほかの図形への吸い付きが切れます。枠と中の図形はグループにしてあり(Ctrl+G)、枠を押すとまとめて動きます。もう一度押すと中の図形を1つだけ選べます。draw.io でコピーした図形・線も、編集画面で Ctrl+V すると作図の図形・線に変換して貼れます。" },
+      { id: "dg-usecase", type: "diagram", text: "canvas(jump=\"arc\")\nstyle(\"uc\", shape=\"rounded\", fill=\"teal\")\nbox(\"user\", \"利用者\", x=0, y=90, shape=\"person\")\nbox(\"admin\", \"管理者\", x=0, y=230, shape=\"person\")\nbox(\"sys\", \"Monolio\", x=120, y=0, w=420, h=320, shape=\"frame\", stroke=\"gray\", dash=True, group=\"sys\")\nbox(\"edit\", \"文書を書く\", x=160, y=40, cls=\"uc\", group=\"sys\")\nbox(\"draw\", \"図を描く\", x=160, y=130, cls=\"uc\", group=\"sys\")\nbox(\"share\", \"HTMLで渡す\", x=380, y=130, cls=\"uc\", group=\"sys\")\nbox(\"pub\", \"公開する\", x=160, y=240, cls=\"uc\", fill=\"amber\", group=\"sys\")\nline(\"user\", \"edit\")\nline(\"user\", \"draw\")\narrow(\"draw\", \"share\", \"保存\", end=\"open\")\narrow(\"edit\", \"share\", route=\"ortho\", round=8, shift=[20])\nline(\"admin\", \"pub\", dash=True)", caption: "使い方の図(作図)" },
       { id: "dg-flow", type: "diagram", text: "box(\"s\", \"開始\", x=170, y=0, w=120, h=44, shape=\"terminator\", fill=\"green\")\nbox(\"in\", \"センサーの値を読む\", x=160, y=80, w=140, h=56, shape=\"manual-input\", fill=\"blue\")\nbox(\"chk\", \"値が上限を超えていないか確かめる\", x=150, y=170, w=160, h=100, shape=\"diamond\", fill=\"amber\")\nbox(\"log\", \"測定データとして記録する\", x=160, y=310, w=140, h=60, shape=\"stored-data\", fill=\"teal\")\nbox(\"rep\", \"報告書を作る\", x=160, y=410, w=140, h=64, shape=\"document\", fill=\"purple\")\nbox(\"al\", \"警報処理(別の手順書)\", x=380, y=190, w=150, h=60, shape=\"predefined\", fill=\"red\")\nbox(\"w\", \"5分待つ\", x=380, y=300, w=110, h=50, shape=\"delay\", fill=\"gray\")\nbox(\"e\", \"終了\", x=170, y=510, w=120, h=44, shape=\"terminator\", fill=\"green\")\narrow(\"s\", \"in\")\narrow(\"in\", \"chk\")\narrow(\"chk\", \"log\", \"はい\")\narrow(\"chk\", \"al\", \"いいえ\")\narrow(\"log\", \"rep\")\narrow(\"rep\", \"e\")\narrow(\"al\", \"w\")\narrow(\"w.left\", \"in.right\", route=\"ortho\")", caption: "フローチャートの図形(作図。文字は図形の形に合わせて折り返す)" },
+      { id: "dg-image", type: "diagram", text: "box(\"pic\", \"見本の画像\", x=0, y=0, w=120, h=120, shape=\"image\", file=\"att-image\")\nbox(\"note\", \"画像も図形と同じく線でつなげる\", x=220, y=35, w=200, h=50, shape=\"rounded\", fill=\"blue\")\narrow(\"pic\", \"note\")", caption: "画像を置いた作図(文書の添付の画像を指す。貼り付け・ドロップ・draw.io からも置ける)" },
+      { id: "b-imageeditdesc", type: "paragraph", text: "本文の画像は、ブロックのメニューの「図として編集する」で作図に変えられます。作図の中では、画像をトリミングする(右クリック)・回す(上の丸い取っ手)・ぼかす(ぼかしの道具)ことができ、画像の外に説明も置けます。蛍光ペンでなぞって印を付けられ、番号は丸に数字を入れて作ります。右クリックの「画像に焼き込む」で、図形を画像に描き込めます。" },
+      { id: "dg-imageedit", type: "diagram", text: "box(\"pic\", x=0, y=0, w=307, h=60, shape=\"image\", file=\"att-image\", crop=(0.02, 0.25, 0.96, 0.5))\nbox(\"hl\", x=124, y=50, w=78, h=6, shape=\"marker\", path=[(0, 0.6), (0.3, 0.2), (0.6, 0.8), (1, 0.3)], stroke=\"yellow\", width=14)\nbox(\"bl\", x=230, y=6, w=82, h=48, shape=\"blur\")\nbox(\"n1\", \"1\", x=110, y=-8, w=24, h=24, shape=\"ellipse\", fill=\"red\", stroke=\"red\", color=\"red\", bold=True)\ntext(\"old\", \"旧型番 A-100\", x=318, y=-34, w=110, h=26, stroke=\"gray\", strike=True)\nbox(\"c1\", \"ここに印を付けた\", x=150, y=100, w=130, h=26, shape=\"callout\", leader=\"under\", to=(163, 58))\nbox(\"c2\", \"番号はぼかして隠した\", x=330, y=40, w=150, h=30, shape=\"callout\", leader=\"side\", boxed=True, align=\"left\", to=(271, 50))\nbox(\"tag\", \"回した札\", x=-10, y=96, w=90, h=30, shape=\"rounded\", fill=\"orange\", rotate=-8)", caption: "画像を図として編集した例(トリミング・蛍光ペン・番号・ぼかし・回転・引き出し線・取り消し線)" },
       { id: "b-mermaidall", type: "paragraph", text: "Mermaid で描ける図の全種類(35種)の見本は、下の子ページにあります。" },
       { id: "pl-mermaid", type: "page", pageId: "P-mermaid" },
       { id: "h-suggest", type: "heading1", text: "提案(人・AI からの変更の案)" },
       {
         id: "b-suggestdesc",
         type: "paragraph",
-        text: "本文を書き換えずに「こう変えたら」を文書に入れておく仕組みです。右のパネル(上の帯の「提案」)で、提案 → 表 → 列 → 1か所 のどの段でも選んで、採用・戻すを決められます。本文の語句・セルにマウスを乗せても決められます。開いているファイルを AI などが外で書き換えると、その差分も提案として出ます(採用しなかった書き換えは、保存すると元に戻ります)。下の段落と表には、AI が出した想定の提案が入っています。",
+        text: "本文を書き換えずに「こう変えたら」を文書に入れておく仕組みです。右のパネル(上の帯の「提案」)で、提案 → 表 → 列 → 1か所 のどの段でも選んで、採用・戻すを決められます。本文の語句・セルにマウスを乗せても決められます。開いているファイルを AI などが外で書き換えると、その差分も提案として出ます(採用しなかった書き換えは、保存すると元に戻ります)。上の帯の「提案モード」を入れると、自分の書き換えも本文に入れずに提案にできます(ブロックを離れると提案に変わります)。下の段落と表には、AI が出した想定の提案が入っています。",
       },
       { id: "b-suggesttarget", type: "paragraph", text: "試験は室温 25℃ で行い、各条件で 3 回測定した。" },
       {
@@ -571,6 +578,13 @@ export const PAGES = [
         headerRow: true,
         rows: [["条件", "電圧", "電流"], ["A", "12V", "0.5A"], ["B", "24V", "1.2A"], ["C", "5V", "0.1A"]],
       },
+      { id: "h-comment", type: "heading1", text: "コメント" },
+      {
+        id: "b-commentdesc",
+        type: "paragraph",
+        text: "本文を変えずに、文字やブロックにメモを付けて話し合えます。文字を選んで書式の帯の吹き出し(Ctrl+Shift+M)か、ブロックのメニューの「コメント」で付けます。右の一覧で返信・解決ができ、「畳む」で一覧をしまうと、コメントのある行の右に 💬 と件数だけが残ります。",
+      },
+      { id: "b-commenttarget", type: "paragraph", text: ["定格の電流は 3 A、", { text: "起動のときは最大で 8 A", comments: ["cm-sample-1"] }, " を見込みます。"] },
       { id: "h-attach", type: "heading1", text: "画像と添付ファイル" },
       { id: "img1", type: "attachment", caption: "見本の画像", attachmentId: "att-image", width: 70, align: "center" },
       { id: "file1", type: "attachment", attachmentId: "att-csv" },
@@ -930,6 +944,31 @@ export const TRASH = [
 ];
 
 export const SETTINGS = { headingNumbers: true };
+
+// コメント(Issue #185)。文字に付けたもの(本文の区切りの comments が居場所)・ブロックに付けたもの・解決済みのもの。
+export const COMMENTS = [
+  {
+    id: "cm-sample-1",
+    quote: "起動のときは最大で 8 A",
+    messages: [
+      { id: "cm-sample-1a", author: { name: "設計担当", kind: "human" }, createdAt: "2026-12-10T01:42:00.000Z", text: "8 A は実測ですか? 測った条件も書いておきたいです。" },
+      { id: "cm-sample-1b", author: { name: "Claude", kind: "ai" }, createdAt: "2026-12-10T01:45:00.000Z", text: "データシートの値です。実測は次の試作で取ります。" },
+    ],
+  },
+  {
+    id: "cm-sample-2",
+    block: "tbl-suggest",
+    messages: [{ id: "cm-sample-2a", author: { name: "設計担当", kind: "human" }, createdAt: "2026-12-10T02:03:00.000Z", text: "条件 D(48V)も足したいです。" }],
+  },
+  {
+    id: "cm-sample-3",
+    block: "b-commentdesc",
+    resolved: true,
+    resolvedAt: "2026-12-10T03:00:00.000Z",
+    resolvedBy: { name: "設計担当", kind: "human" },
+    messages: [{ id: "cm-sample-3a", author: { name: "Claude", kind: "ai" }, createdAt: "2026-12-10T02:30:00.000Z", text: "使い方の説明はこの段落で足りていますか?" }],
+  },
+];
 
 export const SUGGESTIONS = [
   {

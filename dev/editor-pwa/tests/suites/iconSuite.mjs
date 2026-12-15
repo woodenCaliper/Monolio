@@ -66,6 +66,7 @@ export default async function iconSuite({ context }) {
         "#format-italic": "format-italic",
         "#format-strike": "format-strikethrough",
         "#format-reset": "format-clear",
+        "#attach-files-toolbar": "attach",
       };
       return Object.entries(expected).every(([selector, icon]) => {
         const button = document.querySelector(selector);

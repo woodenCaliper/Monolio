@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) woodenCaliper
 import { readFile } from "node:fs/promises";
-import { FONT_FAMILY, FONT_FIXTURE, PORT, insertBlock, openMenu, pickFont, seedStarterBlocks } from "../lib.mjs";
+import { FONT_FAMILY, FONT_FIXTURE, PORT, insertBlock, openMenu, pickFont, seedStarterBlocks, usePcFonts } from "../lib.mjs";
 
 // ---- 埋め込みフォントの削除(v176 ユーザー指示) ----
 // 削除したフォントを使っていた文字は、書体の指定も外して標準の書体へ戻す(エディタと保存HTMLの見た目をそろえる。P7)。
@@ -10,15 +10,11 @@ export default async function fontDeleteSuite({ context }) {
   fresh.on("dialog", (dialog) => dialog.accept());
   const result = {};
   try {
+    // PC の書体を使い、保存して書体の中身(使っている字だけ)を文書に入れてから消す(Issue #400)。
+    await usePcFonts(fresh, [{ family: FONT_FAMILY, path: FONT_FIXTURE }]);
     await fresh.goto(`http://127.0.0.1:${PORT}/`);
     await fresh.waitForSelector("#blocks .block-content");
     await seedStarterBlocks(fresh);
-    const chooser = fresh.waitForEvent("filechooser");
-    await openMenu(fresh, "files");
-    await fresh.locator("#embed-font").click();
-    await (await chooser).setFiles(FONT_FIXTURE);
-    await fresh.waitForFunction((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY, { timeout: 5000 }).catch(() => {});
-    await fresh.keyboard.press("Escape");
     await fresh.locator("#blocks .block-content").nth(1).click();
     await insertBlock(fresh);
     await fresh.keyboard.type("font delete sample");
@@ -32,13 +28,15 @@ export default async function fontDeleteSuite({ context }) {
     });
     await pickFont(fresh, FONT_FAMILY);
     await fresh.waitForTimeout(150);
+    const firstSave = fresh.waitForEvent("download");
+    await fresh.keyboard.press("Control+s");
+    await (await firstSave).path();
     const state = () => fresh.evaluate((family) => {
       const editable = [...document.querySelectorAll(".block-content")].find((item) => item.textContent.includes("font delete sample"));
       return {
         styled: [...(editable?.querySelectorAll("[style]") || [])].some((node) => node.style.fontFamily.includes(family)),
         text: editable?.textContent,
-        registered: [...document.fonts].some((face) => face.family === family),
-        inPicker: [...document.querySelectorAll("#format-font-list .font-option")].some((option) => option.textContent === family),
+        inPicker: [...document.querySelectorAll('#format-font-list [role=group][aria-label="この文書の書体"] .font-option')].some((option) => option.textContent === family),
         removeButtons: document.querySelectorAll("#attachment-summary .attachment-remove").length,
         attachmentRows: document.querySelectorAll("#attachment-summary .attachment-meta").length,
       };
@@ -52,8 +50,7 @@ export default async function fontDeleteSuite({ context }) {
     await button.click();
     await fresh.waitForTimeout(200);
     const after = await state();
-    result.deletingFontRemovesEmbed = before.registered && before.inPicker
-      && !after.registered && !after.inPicker && after.removeButtons === 0;
+    result.deletingFontRemovesEmbed = before.inPicker && !after.inPicker && after.removeButtons === 0;
     result.deletingFontResetsTextToDefault = before.styled && !after.styled && after.text === "font delete sample";
     await fresh.keyboard.press("Escape");
     // 保存したファイルにもフォントが残らない(本文から指定が外れているので、使用中として残ることもない)
@@ -64,10 +61,9 @@ export default async function fontDeleteSuite({ context }) {
     result.deletedFontNotSaved = saved.includes("font delete sample") && !saved.includes(FONT_FAMILY);
     await fresh.locator("#blocks .block-content", { hasText: "font delete sample" }).click();
     await fresh.keyboard.press("Control+z");
-    await fresh.waitForFunction((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY, { timeout: 5000 }).catch(() => {});
-    await fresh.waitForTimeout(200);
+    await fresh.waitForTimeout(300);
     const undone = await state();
-    result.deletingFontCanBeUndone = undone.registered && undone.inPicker && undone.styled;
+    result.deletingFontCanBeUndone = undone.inPicker && undone.styled && undone.removeButtons === 1;
     return result;
   } finally {
     await fresh.close();

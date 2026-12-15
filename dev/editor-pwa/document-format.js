@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) woodenCaliper
+// 保存 HTML に書き出す部分(ランタイムのスクリプトとスタイル)は、MIT-0 でも出している(保存 HTML の注釈。THIRD_PARTY_NOTICES.md の「保存HTML」)。
 window.SingleHtmlFormat = (() => {
   // 保存ファイルの形式名。アプリ名とは別のもので、変えない(変えると既存のファイルが開けなくなる。CLAUDE.md「必ず守ること」5)。
   const FORMAT = "SingleHtmlTechnicalDocument";
@@ -11,9 +12,9 @@ window.SingleHtmlFormat = (() => {
   //  - 添付の attachmentView: "file" は、画像・動画・音声でもファイルのカードで見せる(ユーザー指示「ただのファイルとして表示したいときもある」。v273)
   //  - PDF の添付は、既定が「1ページ目の見本」で、"read" が「中で読む」(ユーザー指示「PDF をダウンロードせずに、その場で開いて閲覧できる機能がほしい」「動画のように…選べるように」。v277)
   // 保存形式の版(開くときに読む)。アプリの版(APP_VERSION)とは別に動く(HANDOVER §4.54)。
-  const VERSION = "2.1";
+  const VERSION = "2.8";
   // このアプリの版(セマンティック バージョニング。上げるのは公開のリリースのときだけ)。ほかの場所の版はここに合わせる(versionSuite が見張る)。
-  const APP_VERSION = "1.1.0";
+  const APP_VERSION = "1.2.0";
   const CHUNK_SIZE = 64 * 1024;
 
   // 書式つきの本文(text と html)を持つ種別。ブロックの色(#162)もこの種別だけに効く。#206。
@@ -26,17 +27,24 @@ window.SingleHtmlFormat = (() => {
   // ---- 色の一覧(Issue #162) ----
   // 文中の色(書式バーの文字色・背景色)とブロックの色(ブロックのメニューの「色」)は、この1つの一覧の値を使う(規則 8。値を場所ごとに
   // 書かない)。並びと名前は Notion のブロックの色と同じ。name は保存する値(文字の色は name、背景の色は name + "_background"。Notion の block_color と同じ形)。
+  // 作図の色もこの一覧から作る(ユーザー指示 2026-12-10「本文の色をマスターにして、作図の色を合わせてほしい。青緑だけは作図の色を本文に足す」。Issue #368)。
+  // 青緑は Notion に無い色なので、Notion へ写すと色なしになる。
   const COLOR_PALETTE = [
     { name: "gray", label: "Gray", ja: "グレー", text: "#6b7078", background: "#eef0f2" },
     { name: "brown", label: "Brown", ja: "茶", text: "#8b5e3c", background: "#f2e9e1" },
     { name: "orange", label: "Orange", ja: "オレンジ", text: "#c45f16", background: "#feecd8" },
     { name: "yellow", label: "Yellow", ja: "黄", text: "#9a6a00", background: "#fff1a8" },
     { name: "green", label: "Green", ja: "緑", text: "#16835f", background: "#ddf3e8" },
+    { name: "teal", label: "Teal", ja: "青緑", text: "#0f6e56", background: "#e1f5ee" },
     { name: "blue", label: "Blue", ja: "青", text: "#0b6bcb", background: "#dfeefd" },
     { name: "purple", label: "Purple", ja: "紫", text: "#7651a8", background: "#eee6f7" },
     { name: "pink", label: "Pink", ja: "ピンク", text: "#b34778", background: "#f8e2eb" },
     { name: "red", label: "Red", ja: "赤", text: "#c13f2f", background: "#fde8e5" },
   ];
+  // 色の一覧に並べる順と、先頭の「色なし」の値。本文の書式バーと作図の右の設定で同じものを使う(Issue #368)。
+  const TEXT_COLOR_ORDER = ["red", "blue", "green", "teal", "gray", "brown", "orange", "yellow", "purple", "pink"];
+  const BACKGROUND_COLOR_ORDER = ["gray", "red", "blue", "green", "teal", "brown", "orange", "yellow", "purple", "pink"];
+  const DEFAULT_TEXT_COLOR = "#202124";
   const BACKGROUND_SUFFIX = "_background";
 
   // 外から来た色を寄せずに持つため、パレットの名前のほかに自由な色 "#rrggbb" も受ける(ユーザー決定 2026-10-28)。知らない名前は ""。
@@ -679,11 +687,13 @@ window.SingleHtmlFormat = (() => {
     const legacy = element.querySelector?.(":scope > .inline-code-value");
     return (legacy ? legacy.textContent : element.textContent || "").replaceAll("​", "");
   }
-  function copyInlineStyle(to, { color, background, family, size }) {
+  function copyInlineStyle(to, { color, background, family, size, weight }) {
     if (color) to.style.color = color;
     if (background) to.style.backgroundColor = background;
     if (family && family !== FONT_FAMILY_SENTINEL) to.style.fontFamily = cssFontFamilyValue(family);
     if (size) to.style.fontSize = size;
+    const steps = format2WeightOfCss(weight);
+    if (steps) to.style.fontWeight = String(steps);
   }
   // 正の形は保存HTMLの形に、読み戻しに要る属性(参照の data-ref・data-ref-kind、コードの data-code)を足したもの(docs/render-unify-design.md §5.2)。
   // エディタが足す編集の層(contenteditable=false・spellcheck・title)は、許す属性しか書かない無害化で落ちるので block.html には入らない。
@@ -720,7 +730,36 @@ window.SingleHtmlFormat = (() => {
     },
     // リンク(v200)。別のタブで開き、開いた先からこのページを操作させない。
     link: (href) => exportLink(href),
+    comment(ids) {
+      const span = document.createElement("span");
+      span.className = COMMENT_MARK_CLASS;
+      span.setAttribute("data-comment", [...new Set(ids)].sort().join(" "));
+      return span;
+    },
   };
+  // コメント(Issue #185)の付いた文字の印。中身は文字のまま(参照・日付の印と違い、打って変えられる)。
+  const COMMENT_MARK_CLASS = "comment-mark";
+  function commentIdsOf(element) {
+    if (!element?.classList?.contains(COMMENT_MARK_CLASS)) return [];
+    return [...new Set(String(element.getAttribute("data-comment") || "").split(/\s+/).filter(isSafeId))];
+  }
+  // keep を渡すと、その id のコメントだけを残す(行き先のコメントが無くなった印を外すとき)。
+  function withoutCommentMarks(html, keep = null) {
+    const template = document.createElement("template");
+    template.innerHTML = String(html ?? "");
+    [...template.content.querySelectorAll("." + COMMENT_MARK_CLASS)].reverse().forEach((mark) => {
+      const ids = keep ? commentIdsOf(mark).filter((id) => keep(id)) : [];
+      if (ids.length) {
+        mark.setAttribute("data-comment", ids.sort().join(" "));
+        return;
+      }
+      mark.classList.remove(COMMENT_MARK_CLASS);
+      mark.removeAttribute("data-comment");
+      if (!mark.classList.length) mark.removeAttribute("class");
+      if (!mark.attributes.length) mark.replaceWith(...mark.childNodes);
+    });
+    return sanitizeInlineHtml(template.innerHTML);
+  }
   // 日付の印の日付(ISO)。正は datetime。data-date は読むだけ残す(① より前のエディタの形・外から貼った HTML)。
   function dateOfMention(element) {
     return element?.getAttribute?.("datetime") ?? element?.getAttribute?.("data-date") ?? "";
@@ -803,12 +842,18 @@ window.SingleHtmlFormat = (() => {
             background: child.style.backgroundColor || paletteCssOfClass(child, "bg-", "background"),
             family: child.style.fontFamily,
             size: child.style.fontSize,
+            weight: child.style.fontWeight,
           }
           : null;
+        const commentIds = child.nodeName === "SPAN" ? commentIdsOf(child) : [];
         [...child.attributes].forEach((attr) => child.removeAttribute(attr.name));
         if (style) {
           copyInlineStyle(child, style);
           paletteClassesOfSpan(child);
+        }
+        if (commentIds.length) {
+          child.classList.add(COMMENT_MARK_CLASS);
+          child.setAttribute("data-comment", [...commentIds].sort().join(" "));
         }
         clean(child);
       });
@@ -2302,6 +2347,19 @@ window.SingleHtmlFormat = (() => {
     diagram: { body: '<rect x="3" y="3.5" width="8" height="6" rx="1.5"/><rect x="13" y="14.5" width="8" height="6" rx="1.5"/><path d="M7 9.5v8h6"/>' },
     shapes: { body: '<rect x="3" y="3" width="8" height="8" rx="1"/><circle cx="17" cy="7" r="4"/><path d="M12 21l4.5-8 4.5 8z"/><path d="M7 11v6h5"/>' },
     "shape-rect": { body: '<rect x="3.5" y="6" width="17" height="12"/>' },
+    "shape-blur": { body: '<rect x="3.5" y="6" width="17" height="12" stroke-dasharray="2.5 2"/><circle cx="9" cy="12" r="1.3" fill="currentColor"/><circle cx="12.5" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1.4" fill="currentColor"/>' },
+    "shape-highlighter": { body: '<path d="M14.5 4.5l5 5-8.2 8.2H7.2v-4.1z"/><path d="M3.5 20.5h9" stroke-width="3" stroke-linecap="round"/>' },
+    "shape-pen": { body: '<path d="M4 20l1.2-4.3L15.8 5.1a2 2 0 0 1 2.9 0l.2.2a2 2 0 0 1 0 2.9L8.3 18.8z"/><path d="M14.2 6.7l3.1 3.1"/>' },
+    "fill-color": { body: '<path d="M5 11.5l6.2-6.2 6.5 6.5-6.2 6.2z"/><path d="M8.6 7.9L6.2 5.5"/><path d="M19.3 13.6s1.6 1.9 1.6 3a1.6 1.6 0 0 1-3.2 0c0-1.1 1.6-3 1.6-3z"/>' },
+    "line-color": { body: '<path d="M4.5 19.5l1-4L15.8 5.2a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8.5 18.5z"/><path d="M14 7l3 3"/>' },
+    "line-weight": { body: '<path d="M4 6h16" stroke-width="1"/><path d="M4 11h16" stroke-width="2.2"/><path d="M4 17h16" stroke-width="3.6"/>' },
+    "line-dash": { body: '<path d="M3.5 7h4M10 7h4M16.5 7h4"/><path d="M3.5 12h2M8 12h2M12.5 12h2M17 12h2"/><path d="M3.5 17h17"/>' },
+    "callout-under": { body: '<path d="M4 18l7-8h9"/><path d="M4 18l1.2-3.6M4 18l3.6-1.2"/><path d="M12 6.5h8" stroke-width="1.4"/>' },
+    "callout-side": { body: '<path d="M4 18l6-6h5"/><path d="M4 18l1.2-3.6M4 18l3.6-1.2"/><path d="M17 12h3.5" stroke-width="1.4"/>' },
+    "valign-top": { body: '<path d="M4 4.5h16"/><path d="M8 9h8M8 13h8"/>' },
+    "valign-middle": { body: '<path d="M8 8.5h8M8 15.5h8"/><path d="M4 12h3M17 12h3"/>' },
+    "valign-bottom": { body: '<path d="M4 19.5h16"/><path d="M8 11h8M8 15h8"/>' },
+    rotate: { body: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/>' },
     "shape-rounded": { body: '<rect x="3.5" y="6" width="17" height="12" rx="4"/>' },
     "shape-ellipse": { body: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>' },
     "shape-diamond": { body: '<path d="M12 3.5l8.5 8.5-8.5 8.5-8.5-8.5z"/>' },
@@ -2330,6 +2388,8 @@ window.SingleHtmlFormat = (() => {
     "shape-card": { body: '<path d="M8 6h12v12h-16v-8z"/>' },
     "shape-line": { body: '<path d="M4 18L20 6"/>' },
     "shape-arrow": { body: '<path d="M4 18L19 7"/><path d="M13 6.5h6.5v6.5"/>' },
+    "shape-elbow-arrow": { body: '<path d="M4 18h7V7h8.5"/><path d="M15.5 3l4 4-4 4"/>' },
+    "shape-curve-arrow": { body: '<path d="M4 18C5 9 11 7 19.5 7"/><path d="M15.5 3l4 4-4 4"/>' },
     pointer: { body: '<path d="M6 3.5l12 8-5.5 1.2 3.2 6.3-2.4 1.2-3.2-6.3-4.1 3.8z"/>' },
     sqrt: { body: '<path d="M2.5 12.5h2.5l3 7 4.5-15.5h9.5"/><path d="M14.5 10l5.5 6.5M20 10l-5.5 6.5"/>' },
     // ヘッダー行とヘッダー列は対称のペアに見えるよう、同じ描き方でそろえる(以前の ⬒/◧ と同じ考え。ユーザー指示)。
@@ -2359,6 +2419,7 @@ window.SingleHtmlFormat = (() => {
     "header-col": { body: ICON_BOX + iconFill("M6.5 4A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10V4z") },
     lock: { body: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>' },
     "lock-open": { body: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5"/>' },
+    comment: { body: '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>' },
     // 書式ツールバー(v175)。自作の文字(B・I・S・Tx)は分かりにくかったので(ユーザー指示)、Google の
     // Material Symbols(Outlined, weight 400。Apache License 2.0、https://fonts.google.com/icons)の形をそのまま使う。
     // 枠は Material の 960 単位。文字色(A)と背景色(マーカー)は今の絵のまま(ユーザー確認)。
@@ -2368,6 +2429,8 @@ window.SingleHtmlFormat = (() => {
     "format-underlined": { box: "0 -960 960 960", body: iconFill("M200-120v-80h560v80H200Zm280-160q-101 0-157-63t-56-167v-330h103v336q0 56 28 91t82 35q54 0 82-35t28-91v-336h103v330q0 104-56 167t-157 63Z") },
     "format-strikethrough": { box: "0 -960 960 960", body: iconFill("M504-160q-78 0-142-41.5T269-313l69-29q20 48 65 77t101 29q52 0 83-27t31-73q0-23-9.5-48.5T582-430h84q14 23 21 46t7 48q0 78-53 127t-137 49ZM80-490v-60h800v60H80Zm394-316q66 0 117 31t75 86l-69 31q-14-34-46.5-53T474-730q-49 0-79 24t-30 66q0 8 1 15t3 15h-74q-2-8-3-16t-1-16q0-73 51-118.5T474-806Z") },
     "format-clear": { box: "0 -960 960 960", body: iconFill("m507-524-77-76 24-56h-79L271-760h529v100H565l-58 136ZM806-56 457-406l-88 206H260l120-282L56-806l42-42L848-98l-42 42Z") },
+    // 添付は Material Symbols の attach_file を 45° 傾けた形(Issue #383。ユーザー決定 2026-12-13「縦より 📎 と同じ斜めの向き」)。
+    attach: { box: "0 -960 960 960", body: '<g transform="rotate(45 480 -480)">' + iconFill("M720-330q0 104-73 177T470-80q-104 0-177-73t-73-177v-370q0-75 52.5-127.5T400-880q75 0 127.5 52.5T580-700v350q0 46-32 78t-78 32q-46 0-78-32t-32-78v-370h80v370q0 13 8.5 21.5T470-320q13 0 21.5-8.5T500-350v-350q-1-42-29.5-71T400-800q-42 0-71 29t-29 71v370q-1 71 49 120.5T470-160q70 0 119-49.5T640-330v-390h80v390Z") + "</g>" },
   };
 
   function iconSvg(name, className = "ui-icon") {
@@ -2724,6 +2787,7 @@ window.SingleHtmlFormat = (() => {
   const togglePageTreePanel = ${embeddedSource(togglePageTreePanel)};
   const closePageTreeOverlay = ${embeddedSource(closePageTreeOverlay)};
   const syncPageNavButtons = ${embeddedSource(syncPageNavButtons)};
+  const attachPaneResizer = ${embeddedSource(attachPaneResizer)};
   const attachPageTreeResizer = ${embeddedSource(attachPageTreeResizer)};
   const showCutPageTreeTitles = ${embeddedSource(showCutPageTreeTitles)};
   const pages = [...document.querySelectorAll("section.doc-page")];
@@ -3027,7 +3091,7 @@ window.SingleHtmlFormat = (() => {
   }
 
   // ---- ページの切り替え・目次・見出しの位置の読む動きの核(render-unify ③ の 13。HANDOVER §4.57 の表の 8) ----
-  // 埋め込むので、外の名前は clampPageTreeWidth と NARROW_LAYOUT_QUERY だけを使う(ランタイムは同じ名前で先に置く)。編集・Undo・ロック・ゴミ箱に
+  // 埋め込むので、外の名前は clampPageTreeWidth・attachPaneResizer と NARROW_LAYOUT_QUERY だけを使う(ランタイムは同じ名前で先に置く)。編集・Undo・ロック・ゴミ箱に
   // 関わる所(どのページへ移ってよいか・移ったあとの描き直し・幅を覚える・見出しの行の一覧の作り方)は、呼ぶ側に残す。
 
   function markCurrentPageTreeItems(tree, isCurrent) {
@@ -3061,18 +3125,25 @@ window.SingleHtmlFormat = (() => {
     if (forward) forward.disabled = history.reachable(1) < 0;
   }
 
-  function attachPageTreeResizer(tree, resizer, options = {}) {
-    let width = clampPageTreeWidth(options.width).width;
+  // 左右の欄の幅を、境目のドラッグ・矢印キー・ダブルクリック(元の幅)で変える。目次・右の欄・グラフの設定・作図の設定のすべてがこれを使う
+  // (ユーザー指示 2026-12-13「左右の欄は、よほどの理由が無い限り、ドラッグで幅を変えられるのを決まりにしてほしい」。DESIGN_PRINCIPLES P29)。
+  // 右にある欄は、境目を左へ引くと広がる(side: "right")。clamp(幅, 画面の幅) は { width, min, max, defaultWidth } を返す。
+  // 保存HTMLにも埋め込むので、外の名前に頼らずこの関数の中で完結させる。
+  function attachPaneResizer(resizer, options) {
+    const sign = options.side === "right" ? -1 : 1;
+    let width = options.clamp(options.width).width;
     let drag = null;
-    const apply = () => {
-      const shown = clampPageTreeWidth(width, innerWidth);
-      tree.style.setProperty("--doc-page-tree-width", shown.width + "px");
+    // 付けたその場では onChange を呼ばない(呼ぶ側の準備がまだ済んでいないことがある)。
+    const apply = (notify) => {
+      const shown = options.clamp(width, innerWidth);
+      options.target.style.setProperty(options.cssVar, shown.width + "px");
       resizer.setAttribute("aria-valuenow", String(shown.width));
       resizer.setAttribute("aria-valuemin", String(shown.min));
       resizer.setAttribute("aria-valuemax", String(shown.max));
+      if (notify !== false && options.onChange) options.onChange(shown.width);
     };
     const set = (value, commit) => {
-      width = clampPageTreeWidth(value, innerWidth).width;
+      width = options.clamp(value, innerWidth).width;
       apply();
       if (commit && options.onCommit) options.onCommit(width);
     };
@@ -3081,32 +3152,45 @@ window.SingleHtmlFormat = (() => {
       event.preventDefault();
       if (resizer.setPointerCapture) resizer.setPointerCapture(event.pointerId);
       resizer.classList.add("resizing");
-      document.documentElement.classList.add("doc-page-tree-resizing");
-      drag = { id: event.pointerId, x: event.clientX, width: tree.getBoundingClientRect().width };
+      if (options.resizingClass) document.documentElement.classList.add(options.resizingClass);
+      drag = { id: event.pointerId, x: event.clientX, width: options.clamp(width, innerWidth).width };
     });
     resizer.addEventListener("pointermove", (event) => {
       if (!drag || event.pointerId !== drag.id) return;
       event.preventDefault();
-      set(drag.width + event.clientX - drag.x, false);
+      set(drag.width + sign * (event.clientX - drag.x), false);
     });
     const end = (event) => {
       if (!drag || event.pointerId !== drag.id) return;
       drag = null;
       resizer.classList.remove("resizing");
-      document.documentElement.classList.remove("doc-page-tree-resizing");
+      if (options.resizingClass) document.documentElement.classList.remove(options.resizingClass);
       set(width, true);
     };
     resizer.addEventListener("pointerup", end);
     resizer.addEventListener("pointercancel", end);
-    resizer.addEventListener("dblclick", () => set(clampPageTreeWidth().defaultWidth, true));
+    resizer.addEventListener("dblclick", () => set(options.clamp().defaultWidth, true));
     resizer.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
-      set(width + (event.key === "ArrowLeft" ? -16 : 16), true);
+      set(width + sign * (event.key === "ArrowLeft" ? -16 : 16), true);
     });
     addEventListener("resize", apply);
-    apply();
+    apply(false);
     return { get width() { return width; }, set };
+  }
+
+  function attachPageTreeResizer(tree, resizer, options = {}) {
+    return attachPaneResizer(resizer, { ...options, side: "left", target: tree, cssVar: "--doc-page-tree-width", clamp: clampPageTreeWidth, resizingClass: "doc-page-tree-resizing" });
+  }
+
+  // 右の欄・グラフの設定・作図の設定の幅の上限と下限。上限は画面の幅の割合でも抑える(狭い画面で本文を押しつぶさない)。
+  function paneWidthClamp(limits) {
+    return (width, viewport) => {
+      const max = Math.max(limits.min, Math.min(limits.max, Math.round((viewport === undefined ? Infinity : viewport) * limits.ratio)));
+      const value = width === undefined ? limits.initial : Number(width);
+      return { width: Math.round(Math.max(limits.min, Math.min(max, Number.isFinite(value) ? value : limits.initial))), min: limits.min, max, defaultWidth: limits.initial };
+    };
   }
 
   // 切れるかは目次の幅で変わるので、乗せたときに測る。
@@ -3137,7 +3221,7 @@ window.SingleHtmlFormat = (() => {
     bar.style.width = column.width + "px";
     bar.style.paddingLeft = Math.max(16, Math.round(textLeft - column.left)) + "px";
   }
-  function fillHeadingPath(bar, path, names, onPick, decorate) {
+  function fillHeadingPath(bar, path, names, onPick, decorate, onFold, foldIcon) {
     const parts = [];
     path.forEach((item, index) => {
       if (index) {
@@ -3145,6 +3229,17 @@ window.SingleHtmlFormat = (() => {
         sep.setAttribute("aria-hidden", "true");
         sep.textContent = "›";
         parts.push(sep);
+      }
+      // 帯からトグル見出しを閉じる(Issue #363。ユーザー指示「帯からトグルを閉じられる機能が欲しい」)。名前を押すと今までどおり戻るだけなので、閉じるのは別のボタンにする。
+      if (item.fold && onFold) {
+        const fold = document.createElement("button");
+        fold.type = "button";
+        fold.className = "doc-heading-path-fold";
+        fold.title = "このトグルを閉じる";
+        fold.setAttribute("aria-label", "「" + names[index] + "」のトグルを閉じる");
+        fold.innerHTML = foldIcon || "";
+        fold.addEventListener("click", () => onFold(item));
+        parts.push(fold);
       }
       const button = document.createElement("button");
       button.type = "button";
@@ -3558,8 +3653,13 @@ window.SingleHtmlFormat = (() => {
   // ---- 文書の設定(settings)の形(0.8.8 から。0.8.21 で書体と小さい文字を足した) ----
   // 開いたファイルの値は信用しない: 知っている値だけを受ける(ほかは既定 = 項目なし)。
   const DOCUMENT_FONT_STYLES = ["default", "serif", "mono"];
-  // フォントの一覧の「Serif」「Monospace」と同じ値にする。
+  // フォントの一覧の「Serif」「Monospace」と同じ値にする。書体の並びの正は document-style.js の SIZES(このファイルより後に読むので、使うときに読む)。
   const DOCUMENT_FONT_STACKS = {
+    get serif() { return window.DocumentStyle.SIZES.serif; },
+    get mono() { return window.DocumentStyle.SIZES.mono; },
+  };
+  // 標準の書体を Noto にする前(v430 まで)の並び。前に書き出したファイル・貼った HTML の「Serif」「Monospace」を、同じ意味として読む(互換。CLAUDE.md の 4)。
+  const OLD_DOCUMENT_FONT_STACKS = {
     serif: '"Hiragino Mincho ProN", "Yu Mincho", YuMincho, "MS PMincho", serif',
     mono: 'ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace',
   };
@@ -3569,6 +3669,8 @@ window.SingleHtmlFormat = (() => {
       if (raw.headingNumbers === true) out.headingNumbers = true;
       if (raw.fontStyle === "serif" || raw.fontStyle === "mono") out.fontStyle = raw.fontStyle;
       if (raw.smallText === true) out.smallText = true;
+      // PC の書体を保存ファイルに丸ごと入れる(既定は使っている字だけ。保存形式 2.7。Issue #400)。
+      if (raw.fontEmbed === "full") out.fontEmbed = "full";
     }
     return Object.keys(out).length ? out : null;
   }
@@ -3588,6 +3690,16 @@ window.SingleHtmlFormat = (() => {
   const NARROW_LAYOUT_QUERY = "(max-width: " + NARROW_LAYOUT_WIDTH + "px)";
   function isImageAttachment(attachment) {
     return String(attachment?.mime || "").toLowerCase().startsWith("image/");
+  }
+  // ブロックが使う添付の id。添付のブロックの attachmentId と、作図の画像(Issue #372)。
+  // 添付の掃除・写し・提案・足りない添付の数え方は、どれもここを通す(作図の画像を数え忘れると、開いて保存しただけで画像が消える)。
+  function blockAttachmentIds(block) {
+    if (!block) return [];
+    // attachmentId を数えるのは添付のブロックだけ(保存も添付のブロックでしか書かない)。種類を変えたブロックに残った値で、
+    // 使っていない添付が消えずに残らないように(画像を作図に変えて焼き込んだあと、元の画像が残った)。
+    const ids = block.type === "attachment" && block.attachmentId ? [block.attachmentId] : [];
+    if (block.type === "diagram" && typeof window !== "undefined" && window.DocumentDiagram) ids.push(...window.DocumentDiagram.imageIdsOf(block.text || ""));
+    return ids;
   }
   function pageIconOf(page) {
     return isCalloutIcon(page?.icon) ? page.icon : "";
@@ -3928,7 +4040,7 @@ window.SingleHtmlFormat = (() => {
   function start(element) { const hydrate = waiting.get(element); if (!hydrate) return Promise.resolve(); waiting.delete(element); if (nearView) nearView.unobserve(element); return Promise.resolve(hydrate(element)).catch(() => {}); }
   function whenNear(element, hydrate) { waiting.set(element, hydrate); if (nearView) nearView.observe(element); else start(element); }
   async function download(id) { const attachment = attachmentsById.get(id); if (!attachment) { showStatus("Missing attachment", "warn"); return; } const bytes = await verifiedBytes(attachment); if (!bytes) return; const blob = new Blob([bytes], { type: attachment.mime || "application/octet-stream" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = attachment.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); showStatus(attachment.name + " downloaded. SHA-256 verified.", "ok"); }
-  async function hydrateImage(image) { const attachment = attachmentsById.get(image.dataset.attachmentImage); if (!attachment) return; const url = await shownUrl("image", attachment, (bytes) => imageDisplayUrl(bytes, attachment.mime)); if (url) image.src = url; }
+  async function hydrateImage(image) { const attachment = attachmentsById.get(image.dataset.attachmentImage); if (!attachment) return; const url = await shownUrl("image", attachment, (bytes) => imageDisplayUrl(bytes, attachment.mime)); if (!url) return; if (image instanceof SVGElement) image.setAttribute("href", url); else image.src = url; }
   async function loadFont(font) { const attachment = attachmentsById.get(font.attachmentId); if (!attachment) return; const bytes = await verifiedBytes(attachment); if (!bytes) return; try { const face = new FontFace(font.family, bytes, { display: "block", ...(font.weight ? { weight: font.weight } : {}), ...(font.unicodeRange ? { unicodeRange: font.unicodeRange } : {}) }); await face.load(); document.fonts.add(face); } catch (error) { showStatus("Font failed: " + font.family, "warn"); } }
   (Array.isArray(manifest.fonts) ? manifest.fonts : []).forEach((font) => loadFont(font));
   function markUnplayable(video) { const figure = video.closest("figure"); if (!figure || figure.classList.contains("is-unplayable")) return; figure.classList.add("is-unplayable"); const note = document.createElement("div"); note.className = "video-unplayable"; note.textContent = video.dataset.unplayable || "この環境では再生できませんでした。"; video.replaceWith(note); }
@@ -4047,7 +4159,7 @@ window.SingleHtmlFormat = (() => {
   }
 
   function hasPathHeadings(pages) {
-    return pages.some((page) => blocksInOrder(page.blocks).some((block) => /^(toggleH|h)eading[1-3]$/.test(block.type)));
+    return pages.some((page) => blocksInOrder(page.blocks).some((block) => isHeadingType(block.type)));
   }
 
 
@@ -4157,7 +4269,8 @@ window.SingleHtmlFormat = (() => {
   const main = document.querySelector("main");
   if (!main) return;
   const HEIGHT = 30;
-  const LEVEL = { H2: 1, H3: 2, H4: 3 };
+  const LEVEL = { H2: 1, H3: 2, H4: 3, H5: 4, H6: 5 };
+  const FOLD_ICON = ${JSON.stringify(iconSvg("caret-down"))};
   const bar = document.createElement("nav");
   bar.className = "doc-heading-path";
   bar.hidden = true;
@@ -4169,7 +4282,10 @@ window.SingleHtmlFormat = (() => {
   function update() {
     frame = 0;
     const top = topOf();
-    const candidates = [...main.querySelectorAll('h2[id^="block-"], h3[id^="block-"], h4[id^="block-"]')].map((heading) => ({ level: LEVEL[heading.tagName], box: heading }));
+    const candidates = [...main.querySelectorAll('h2[id^="block-"], h3[id^="block-"], h4[id^="block-"], h5[id^="block-"], h6[id^="block-"]')].map((heading) => {
+      const toggle = heading.parentElement?.tagName === "SUMMARY" ? heading.parentElement.parentElement : null;
+      return { level: LEVEL[heading.tagName], box: heading, fold: toggle?.classList.contains("toggle") && toggle.open ? toggle : null };
+    });
     const path = headingPathOf(candidates, top + HEIGHT);
     if (!path.length) { bar.hidden = true; key = ""; return; }
     const column = (document.querySelector(".doc-view") || document.body).getBoundingClientRect();
@@ -4181,10 +4297,12 @@ window.SingleHtmlFormat = (() => {
       const text = (number ? item.box.textContent.slice(number.textContent.length) : item.box.textContent).trim() || "無題の見出し";
       return number ? number.textContent + " " + text : text;
     });
-    const next = path.map((item) => item.box.id).join("/") + "|" + JSON.stringify(names);
+    const next = path.map((item) => item.box.id + (item.fold ? "+" : "")).join("/") + "|" + JSON.stringify(names);
     if (next === key) return;
     key = next;
-    fillHeadingPath(bar, path, names, (item) => { scrollTo(0, Math.max(0, scrollY + item.box.getBoundingClientRect().top - (topOf() + HEIGHT + 8))); schedule(); });
+    const back = (item) => { scrollTo(0, Math.max(0, scrollY + item.box.getBoundingClientRect().top - (topOf() + HEIGHT + 8))); schedule(); };
+    // 閉じると中身が縮んで今の位置を見失うので、閉じた見出しへ戻す(Issue #363)。
+    fillHeadingPath(bar, path, names, back, null, (item) => { item.fold.open = false; back(item); }, FOLD_ICON);
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(update); }
   addEventListener("scroll", schedule, { passive: true });
@@ -4276,20 +4394,30 @@ window.SingleHtmlFormat = (() => {
     return crypto.randomUUID ? crypto.randomUUID() : "p-" + Math.random().toString(36).slice(2);
   }
 
-  // ライセンスの表記(Issue #234)。この HTML の中のスクリプト・スタイルは Monolio のもの(GPL-3.0-or-later)で、文書の中身(利用者のもの)とは別。
-  // 図(Mermaid)の絵があるときは、描いた Mermaid(MIT)の表記を足す。
+  // ライセンスの表記(Issue #234)。この HTML に写す Monolio のスクリプト・スタイルは MIT-0(条件なし)で出す。アプリ本体は GPL-3.0-or-later のまま
+  // (ユーザー決定 2026-12-13「生成物は、ライセンスが何もないのと同じくらい自由にしたい。会社の文書を取引先に送るときに困らないように」。
+  // GPL のままだと、文書を配る人がコピーレフトの条件を気にすることになる)。文書の中身は作った人のもので、このライセンスは及ばないと書き分ける
+  // (「ファイル全体が自由に使える」と読まれると、社外秘の文書で困る)。図(Mermaid)の絵があるときは、描いた Mermaid(MIT)の表記を足す
+  // (Mermaid の条件なので、こちらで外せない)。
   function portableLicenseNote(hasMermaid) {
-    return "License: the scripts and styles in this file come from Monolio, free software under GPL-3.0-or-later (Copyright (C) woodenCaliper). "
-      + "The document content itself is the author's own and is not covered by that license. "
+    return "License: the scripts and styles in this file come from Monolio (Copyright (C) woodenCaliper) and are licensed under MIT-0 "
+      + "(MIT No Attribution, https://spdx.org/licenses/MIT-0.html): anyone may use, copy, modify and distribute them for any purpose, with no conditions. "
+      + "The document content itself belongs to its author and is not covered by that license. "
+      + "Embedded fonts keep their own licenses: the standard fonts (Noto, STIX Two Math) are under the SIL Open Font License, stated next to them; "
+      + "fonts taken from the author's computer are under their makers' licenses. "
       + (hasMermaid ? "Diagram pictures were drawn with Mermaid (MIT License, Copyright (c) 2014 - 2022 Knut Sveidqvist). " : "")
-      + "License texts and source: https://github.com/woodenCaliper/Monolio\n";
+      + "The Monolio app itself is GPL-3.0-or-later; source: https://github.com/woodenCaliper/Monolio\n";
   }
   // ユーザー決定: 「AI の方へ」のような宛先は書かず、構成だけを英語で。読み方・直し方の決まりはファイルに書かず、公開する案内(docs/format/。GitHub Pages)への
   // リンク1行にする(ユーザー決定 2026-10-23: 「ドキュメントはあくまで出力の結果であって指示書ではない」「指示がアップデートされても対応できる」)。
   // リンクを読めない AI のために、構成の事実(中身は JSON だけ・後ろは写し)だけは残す。
-  function portableLayoutNote(hasTrash, hasMermaid) {
+  function portableLayoutNote(hasTrash, hasMermaid, hasComments = false) {
     const trashLine = hasTrash
       ? '4. "trash" in the JSON holds deleted pages that can be restored in Monolio; they are not part of the document and are not shown.\n'
+      : "";
+    // コメントのある文書だけに書く(無い文書の注釈は変えない)。
+    const commentLine = hasComments
+      ? (hasTrash ? "5" : "4") + '. "comments" in the JSON holds review comments (threads with replies) on blocks or on text; text with a comment carries the thread id in the "comments" mark of its run. They are not shown in the rendered part.\n'
       : "";
     return `<!--
 Monolio document (SingleHtmlTechnicalDocument ${VERSION}, saved by Monolio ${APP_VERSION})
@@ -4297,7 +4425,7 @@ File layout:
 1. The JSON right below (script element with id "document-manifest") is the document itself: pages, nested blocks, text, tables (formulas), diagram sources, TeX, attachment records. "derived" at its end holds display values computed from it (table results, table/figure numbers, heading numbers); Monolio does not read it and rebuilds it on save.
 2. Everything after it renders the same content for viewing in a browser (styles, HTML, diagram pictures, attachment data). Monolio reads the JSON and the attachment data; diagram pictures are used only until the diagrams are redrawn. The rendered part is rebuilt on save.
 3. "suggestions" in the JSON holds proposed changes awaiting review; they are not applied to "pages".
-${trashLine}Format and editing guide: https://woodencaliper.github.io/Monolio/format/
+${trashLine}${commentLine}Format and editing guide: https://woodencaliper.github.io/Monolio/format/
 ${portableLicenseNote(hasMermaid)}-->`;
   }
 
@@ -4380,7 +4508,8 @@ ${portableLicenseNote(hasMermaid)}-->`;
 
   // ---- 保存形式 2.0 の部品(PR3。docs/format-2.0-design.md §3・§4・§6・§7) ----
   // 決まった形(§3.3): 隣り合う同じ印の区切りはつなぐ・空の区切りは書かない・印の無い区切りは文字列・全体が印の無い文字列1つなら文字列。
-  const FORMAT2_MARKS = ["bold", "italic", "underline", "strike", "color", "background", "size", "font", "link"];
+  // comments はコメント(Issue #185。保存形式 2.5)の id の並び。重なったコメントがあるので1つではなく並び。
+  const FORMAT2_MARKS = ["bold", "italic", "underline", "strike", "color", "background", "size", "weight", "font", "link", "comments"];
   const FORMAT2_PARTS = ["ref", "blockLink", "pageLink", "date"];
   const FORMAT2_SIZE_MIN = 6;
   const FORMAT2_SIZE_MAX = 96;
@@ -4443,8 +4572,8 @@ ${portableLicenseNote(hasMermaid)}-->`;
     const names = fontFamilyNames(family);
     if (!names.length || names[0] === FONT_FAMILY_SENTINEL.toLowerCase()) return "";
     const same = (stack) => fontFamilyNames(stack).join(",") === names.join(",");
-    if (same(DOCUMENT_FONT_STACKS.serif) || names[0] === "serif") return "serif";
-    if (same(DOCUMENT_FONT_STACKS.mono) || names[0] === "monospace") return "mono";
+    if (same(DOCUMENT_FONT_STACKS.serif) || same(OLD_DOCUMENT_FONT_STACKS.serif) || names[0] === "serif") return "serif";
+    if (same(DOCUMENT_FONT_STACKS.mono) || same(OLD_DOCUMENT_FONT_STACKS.mono) || names[0] === "monospace") return "mono";
     const font = (Array.isArray(fonts) ? fonts : []).find((item) => item && isSafeId(item.id) && fontFamilyNames(item.family)[0] === names[0]);
     return font ? font.id : "";
   }
@@ -4461,13 +4590,25 @@ ${portableLicenseNote(hasMermaid)}-->`;
     return Number.isFinite(px) && px > 0 ? Math.max(FORMAT2_SIZE_MIN, Math.min(FORMAT2_SIZE_MAX, Math.round(px))) : 0;
   }
 
+  // 文字の太さ(W1〜W9。2026-12-13 ユーザー指示「Mac の標準のアプリのように W1、W2 という呼び方で」)。100 刻みの 100〜900 に丸める(書体の太さの段がその刻み)。
+  // 太字(bold)とは同じ文字に重ねない: 内側の指定が勝つので、読むときに外側を捨てる(保存形式 2.8)。
+  function format2WeightOfCss(value) {
+    const text = String(value ?? "").trim().toLowerCase();
+    const number = text === "bold" ? 700 : text === "normal" ? 400 : Number(text);
+    if (!text || !Number.isFinite(number) || number <= 0) return 0;
+    return Math.max(100, Math.min(900, Math.round(number / 100) * 100));
+  }
+
   function canonicalFormat2Text(items) {
     const out = [];
-    const sameMarks = (a, b) => FORMAT2_MARKS.every((key) => a[key] === b[key]);
+    const markKey = (value) => (Array.isArray(value) ? value.join(" ") : value);
+    const sameMarks = (a, b) => FORMAT2_MARKS.every((key) => markKey(a[key]) === markKey(b[key]));
     items.forEach((item) => {
       const marks = {};
       FORMAT2_MARKS.forEach((key) => {
-        if (item[key] !== undefined && item[key] !== false && item[key] !== "" && item[key] !== 0) marks[key] = item[key];
+        const value = key === "comments" && Array.isArray(item[key]) ? [...new Set(item[key])].sort() : item[key];
+        if (Array.isArray(value) && !value.length) return;
+        if (value !== undefined && value !== false && value !== "" && value !== 0) marks[key] = value;
       });
       const part = FORMAT2_PARTS.find((key) => item[key] !== undefined);
       if (part) {
@@ -4523,7 +4664,10 @@ ${portableLicenseNote(hasMermaid)}-->`;
         if (!INLINE_ALLOWED_TAGS.has(name)) return pushText(child.textContent, marks);
         if (name === "BR") return pushText("\n", marks);
         if (name === "CODE") return pushText("`" + inlineCodeSource(child) + "`", marks);
-        if (name === "B" || name === "STRONG") next.bold = true;
+        if (name === "B" || name === "STRONG") {
+          next.bold = true;
+          delete next.weight;
+        }
         if (name === "I" || name === "EM") next.italic = true;
         if (name === "U") next.underline = true;
         if (name === "S" || name === "STRIKE" || name === "DEL") next.strike = true;
@@ -4533,10 +4677,19 @@ ${portableLicenseNote(hasMermaid)}-->`;
           const background = format2ColorOfCss(child.style.backgroundColor || (name === "SPAN" ? paletteCssOfClass(child, "bg-", "background") : ""), "background");
           const font = format2FontOfCss(name === "FONT" ? child.getAttribute("face") || child.style.fontFamily : child.style.fontFamily, ctx.fonts);
           const size = format2SizeOfCss(child.style.fontSize);
+          const weight = name === "SPAN" ? format2WeightOfCss(child.style.fontWeight) : 0;
+          if (weight) {
+            next.weight = weight;
+            delete next.bold;
+          }
           if (color) next.color = color;
           if (background) next.background = background;
           if (font) next.font = font;
           if (size) next.size = size;
+        }
+        if (name === "SPAN") {
+          const ids = commentIdsOf(child);
+          if (ids.length) next.comments = [...new Set([...(marks.comments || []), ...ids])];
         }
         return walk(child, next);
       });
@@ -4578,10 +4731,14 @@ ${portableLicenseNote(hasMermaid)}-->`;
       if (background) item.background = background;
       const size = Math.round(Number(raw.size));
       if (raw.size !== undefined && Number.isFinite(size) && size > 0) item.size = Math.max(FORMAT2_SIZE_MIN, Math.min(FORMAT2_SIZE_MAX, size));
+      const weight = typeof raw.weight === "number" ? format2WeightOfCss(raw.weight) : 0;
+      if (weight && !item.bold) item.weight = weight;
       if (raw.font === "serif" || raw.font === "mono"
         || (isSafeId(raw.font) && (!Array.isArray(ctx.fonts) || ctx.fonts.some((font) => font?.id === raw.font)))) item.font = raw.font;
       const link = safeLinkHref(raw.link);
       if (link) item.link = link;
+      const comments = Array.isArray(raw.comments) ? raw.comments.filter(isSafeId) : [];
+      if (comments.length) item.comments = comments;
       items.push(item);
     });
     return canonicalFormat2Text(items);
@@ -4614,14 +4771,16 @@ ${portableLicenseNote(hasMermaid)}-->`;
         host.append(element);
         host = element;
       };
+      if (Array.isArray(item.comments) && item.comments.length) wrap(inlineMarks.comment(item.comments));
       if (item.link) wrap(exportLink(item.link));
       const style = {
         color: item.color ? cssColorOfFormat2(item.color, "text") : "",
         background: item.background ? cssColorOfFormat2(item.background, "background") : "",
         family: item.font ? cssFontOfFormat2(item.font, ctx.fonts) : "",
         size: item.size ? item.size + "px" : "",
+        weight: item.weight && !item.bold ? String(item.weight) : "",
       };
-      if (style.color || style.background || style.family || style.size) {
+      if (style.color || style.background || style.family || style.size || style.weight) {
         const span = document.createElement("span");
         copyInlineStyle(span, style);
         paletteClassesOfSpan(span);
@@ -5206,7 +5365,7 @@ ${portableLicenseNote(hasMermaid)}-->`;
     const suggestions = suggestionsOfFormat2(manifest.suggestions, ctx);
     relabelFormat2Parts(ctx, { pages, fonts, attachments, settings: normalizeDocumentSettings(manifest.settings) });
     return {
-      manifest: { formatVersion: manifest.formatVersion, pages, fonts, settings: manifest.settings, suggestions, trash },
+      manifest: { formatVersion: manifest.formatVersion, pages, fonts, settings: manifest.settings, suggestions, comments: manifest.comments, trash },
       attachmentStore: { attachments },
       treeRepairs: ctx.treeRepairs,
     };
@@ -5303,6 +5462,7 @@ ${portableLicenseNote(hasMermaid)}-->`;
     };
     const settings = normalizeDocumentSettings(doc.settings);
     const suggestions = Array.isArray(doc.suggestions) ? doc.suggestions : [];
+    const comments = normalizeComments(doc.comments);
     const fonts = doc.fonts || [];
     // 計算した値は本文のページのブロックだけ(ゴミ箱のページは描かないので、番号も計算の結果も無い)。
     const derived = {};
@@ -5319,6 +5479,7 @@ ${portableLicenseNote(hasMermaid)}-->`;
       // 本文。ページを1つでも落とすと内容が失われるため、必ず全ページを載せる。
       pages: format2PagesOf(doc),
       ...(suggestions.length ? { suggestions: format2SuggestionsOf(suggestions, ctx) } : {}),
+      ...(comments.length ? { comments } : {}),
       ...(trash.length ? { trash: format2TrashOf(trash, pages, ctx) } : {}),
       ...(fonts.length ? { fonts } : {}),
       attachments: (doc.attachments || []).map(({ id, name, mime, size, sha256 }) => ({ id, name, mime, size, sha256 })),
@@ -5395,7 +5556,7 @@ ${portableLicenseNote(hasMermaid)}-->`;
       + (headingPath ? "\n<script>\n" + portableHeadingPathRuntime() + "\n" + scriptClose : "")
       + (zoomable ? "\n<script>\n" + portableZoomRuntime() + "\n" + scriptClose : "");
     return `<!doctype html>
-${portableLayoutNote(trash.length > 0, blockHtml.includes('class="doc-chart doc-mermaid"') && blockHtml.includes("doc-mermaid-canvas"))}
+${portableLayoutNote(trash.length > 0, blockHtml.includes('class="doc-chart doc-mermaid"') && blockHtml.includes("doc-mermaid-canvas"), normalizeComments(doc.comments).length > 0)}
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -5513,6 +5674,53 @@ ${scriptClose}${pagesScript}
     // 字下げがマイナスのブロックを採用して保存したとき、保存HTMLでその後ろの本文が消えた)。
     const items = out.flatMap((suggestion) => suggestion.changes.filter((change) => change.op === "insertBlock").flatMap((change) => [change.item, ...(change.descendants || [])]));
     if (sanitize && items.length) sanitizeImportedContent([{ blocks: items }], [], []);
+    return out;
+  }
+
+  // ---- コメント(Issue #185。保存形式 2.5) ----
+  // 文字に付けたコメントの居場所は、本文の文字の印(区切りの comments)が持つ。ここには持たない(文字を動かす・分けるたびに居場所の写しを直さずに済む)。
+  // block はブロック全体に付けたコメントだけが持つ。人・AI・道具の誰が書いても同じ形(提案と同じく author.kind で分ける)。
+  const COMMENT_TEXT_MAX = 10000;
+  function normalizeCommentAuthor(raw) {
+    const kind = ["human", "ai", "tool"].includes(raw?.kind) ? raw.kind : "human";
+    return { name: suggestionText(raw?.name, 80) || "名前なし", kind };
+  }
+  function normalizeComments(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const unique = (value) => {
+      const fresh = isSafeId(value) && !seen.has(value) ? value : newId();
+      seen.add(fresh);
+      return fresh;
+    };
+    const out = [];
+    raw.forEach((thread) => {
+      if (!thread || typeof thread !== "object" || Array.isArray(thread)) return;
+      const messages = (Array.isArray(thread.messages) ? thread.messages : [])
+        .filter((message) => message && typeof message === "object" && typeof message.text === "string" && message.text.trim())
+        .map((message) => ({
+          id: unique(message.id),
+          author: normalizeCommentAuthor(message.author),
+          createdAt: suggestionText(message.createdAt, 40),
+          text: message.text.slice(0, COMMENT_TEXT_MAX),
+          ...(typeof message.editedAt === "string" && message.editedAt ? { editedAt: message.editedAt.slice(0, 40) } : {}),
+        }));
+      if (!messages.length) return;
+      // 文字の印が指す id なので、重なっても振り直さない(振り直すと印と離れる)。2つ目からは捨てる。
+      if (!isSafeId(thread.id) || seen.has(thread.id)) return;
+      seen.add(thread.id);
+      out.push({
+        id: thread.id,
+        ...(isSafeId(thread.block) ? { block: thread.block } : {}),
+        ...(typeof thread.quote === "string" && thread.quote ? { quote: thread.quote.slice(0, 300) } : {}),
+        ...(thread.resolved === true ? {
+          resolved: true,
+          ...(typeof thread.resolvedAt === "string" && thread.resolvedAt ? { resolvedAt: thread.resolvedAt.slice(0, 40) } : {}),
+          ...(thread.resolvedBy && typeof thread.resolvedBy === "object" ? { resolvedBy: normalizeCommentAuthor(thread.resolvedBy) } : {}),
+        } : {}),
+        messages,
+      });
+    });
     return out;
   }
 
@@ -5682,7 +5890,14 @@ ${scriptClose}${pagesScript}
     [...pages, ...trash.map((entry) => entry.page)].forEach((page) => { page.blocks = treeOfFlatBlocks(normalizeBlockTree(page.blocks || [])); });
     dropUnreadableAttachments(attachments);
     [...pages, ...trash.map((entry) => entry.page)].forEach((page) => normalizePageAppearance(page, attachments));
-    const settings = normalizeDocumentSettings(manifest.settings);
+    let settings = normalizeDocumentSettings(manifest.settings);
+    // 2.7 より前のアプリは書体を丸ごと入れていた。その文書は「丸ごと」の設定で開く(保存し直しただけで書体が一部に減り、
+    // 開いた先で続きが書けなくなるのを防ぐ。ユーザー決定 2026-12-13。Issue #400)。2.7 からは、丸ごとでない書体には subset が付く。
+    const savedBefore27 = typeof manifest.formatVersion !== "string" || compareFormatVersions(manifest.formatVersion, "2.7") < 0;
+    if (savedBefore27 && fonts.some((font) => font?.attachmentId && !font.subset) && settings?.fontEmbed !== "full") {
+      settings = { ...(settings || {}), fontEmbed: "full" };
+    }
+    const comments = normalizeComments(manifest.comments);
     // 文書の題名は返さない(持たない)。返すと doc に3つ目の題名が入り、どこからも編集されずに残る。
     return {
       pages,
@@ -5691,6 +5906,7 @@ ${scriptClose}${pagesScript}
       attachments,
       ...(settings ? { settings } : {}),
       ...(suggestions.length ? { suggestions } : {}),
+      ...(comments.length ? { comments } : {}),
       ...(trash.length ? { trash } : {}),
       formatVersion: typeof manifest.formatVersion === "string" ? manifest.formatVersion : null,
       ...(treeRepairs ? { treeRepairs } : {}),
@@ -5978,7 +6194,8 @@ ${scriptClose}${pagesScript}
   function mathBlockHtml(tex) {
     const text = String(tex || "");
     if (!text.trim()) return "";
-    return texToMathML(text, true) || '<pre class="math-error">' + escapeHtml(text) + "</pre>";
+    // 文字を枠(横にスクロールする)の直下に置かず span で包む。直下の文字は不透明な背景の上に置けない(Issue #384。document-style.js の fillScrolled)。
+    return texToMathML(text, true) || '<pre class="math-error"><span>' + escapeHtml(text) + "</span></pre>";
   }
 
   function renderPortableMath(block) {
@@ -5994,6 +6211,7 @@ ${scriptClose}${pagesScript}
     headingRefTitle,
     FORMAT,
     VERSION,
+    format2WeightOfCss,
     APP_VERSION,
     CHUNK_SIZE,
     RICH_TEXT_BLOCK_TYPES,
@@ -6005,6 +6223,9 @@ ${scriptClose}${pagesScript}
     portableBlockHtmlOf,
     missingPageLinkText,
     COLOR_PALETTE,
+    TEXT_COLOR_ORDER,
+    BACKGROUND_COLOR_ORDER,
+    DEFAULT_TEXT_COLOR,
     normalizeBlockColor,
     blockColorOf,
     blockColorNames,
@@ -6033,6 +6254,10 @@ ${scriptClose}${pagesScript}
     clipboardJsonOf,
     clipboardPayloadOf,
     normalizeSuggestions,
+    normalizeComments,
+    commentIdsOf,
+    withoutCommentMarks,
+    COMMENT_MARK_CLASS,
     normalizeTrash,
     trashOf,
     compareFormatVersions,
@@ -6069,6 +6294,7 @@ ${scriptClose}${pagesScript}
     isImageAttachment,
     pageIconOf,
     pageCoverOf,
+    blockAttachmentIds,
     clampCoverPosition,
     normalizePageAppearance,
     numberedHeadingLevel,
@@ -6109,6 +6335,7 @@ ${scriptClose}${pagesScript}
     repairAttachmentRecords,
     verifyAttachment,
     joinChunks,
+    bytesToBase64,
     imageDisplayUrl,
     videoDisplayUrl,
     videoType,
@@ -6130,6 +6357,8 @@ ${scriptClose}${pagesScript}
     closePageTreeOverlay,
     syncPageNavButtons,
     attachPageTreeResizer,
+    attachPaneResizer,
+    paneWidthClamp,
     showCutPageTreeTitles,
     headingPathOf,
     placeHeadingPath,

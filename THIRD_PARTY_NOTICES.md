@@ -10,7 +10,7 @@ Monolio 本体のライセンスは **GPL-3.0-or-later**（[LICENSE](./LICENSE)�
 |---|---|---|
 | [`LICENSE`](./LICENSE) / [`dev/editor-pwa/legal/LICENSE.txt`](./dev/editor-pwa/legal/LICENSE.txt) | GPL v3 の公式全文（2つは同じ。テストで一致を見張る） | リポジトリ・ブラウザ版・デスクトップ版 |
 | [`dev/editor-pwa/legal/THIRD_PARTY_NOTICES.txt`](./dev/editor-pwa/legal/THIRD_PARTY_NOTICES.txt) | Mermaid とそのバンドルの部品、Material Symbols の表記とライセンス全文 | ブラウザ版・デスクトップ版 |
-| [`dev/src-tauri/legal/DESKTOP_THIRD_PARTY_NOTICES.txt`](./dev/src-tauri/legal/DESKTOP_THIRD_PARTY_NOTICES.txt) | デスクトップ版の Rust の部品（305個）の表記とライセンス全文 | デスクトップ版（`legal/` に同梱） |
+| [`dev/src-tauri/legal/DESKTOP_THIRD_PARTY_NOTICES.txt`](./dev/src-tauri/legal/DESKTOP_THIRD_PARTY_NOTICES.txt) | デスクトップ版の Rust の部品（359個）の表記とライセンス全文 | デスクトップ版（`legal/` に同梱） |
 | [`dev/editor-pwa/vendor/mermaid/LICENSE`](./dev/editor-pwa/vendor/mermaid/LICENSE) | Mermaid 本体の MIT ライセンス | ブラウザ版・デスクトップ版 |
 
 ## 結論
@@ -21,7 +21,7 @@ Monolio 本体のライセンスは **GPL-3.0-or-later**（[LICENSE](./LICENSE)�
 - それ以外は、MIT・Apache-2.0・BSD・ISC・Zlib・Unicode-3.0・Unlicense・CC0・0BSD の許諾型と、MPL-2.0（Rust の5個。GPL v3 と組み合わせられる）で、
   GPL v3 と矛盾しません。Apache-2.0 は GPL v3 と両立します（GPL v2 とは両立しない）。
 - 「A OR B」の二重ライセンスの部品は、GPL v3 と矛盾しない側（MIT・Apache-2.0）で使います。
-- 保存した HTML に入るのは、Monolio 自身のスクリプト・スタイル（GPL-3.0-or-later）だけです。第三者のコードは入りません（下の「保存HTML」）。
+- 保存した HTML に入るのは、Monolio 自身のスクリプト・スタイル（MIT-0。下の「保存HTML」）だけです。第三者のコードは入りません（下の「保存HTML」）。
 
 ## ブラウザ版・デスクトップ版に共通（Web の部品）
 
@@ -50,21 +50,39 @@ Monolio 本体のライセンスは **GPL-3.0-or-later**（[LICENSE](./LICENSE)�
 - 保存した HTML には、これらのアイコンは入りません（保存 HTML に入るのは Monolio が描いたアイコンだけ）。
 - これ以外のアイコン（`UI_ICONS` の残り）は Monolio のために描いたもの、と記録されています。表の「行を削除」「列を削除」は、Microsoft の Fluent UI System Icons の考え（消す行・列の両側に残る形と ×）を借りて描いたもので、Fluent の SVG は使っていません。
 
+### 標準の書体 — SIL Open Font License 1.1
+
+- 本文・明朝・等幅・数式・絵文字の標準の書体を、アプリに同梱しています(Issue #387。2026-12-13)。場所は `dev/editor-pwa/fonts/`。どれも改変せず、配布元のファイルのままです。
+  - Noto Sans JP(可変版): `dev/editor-pwa/fonts/NotoSansJP-VF.ttf`(google/fonts の ofl/notosansjp/NotoSansJP[wght].ttf)。ライセンスと著作権表示は `dev/editor-pwa/fonts/OFL-NotoSansJP.txt`
+  - Noto Serif JP(可変版): `dev/editor-pwa/fonts/NotoSerifJP-VF.ttf`(google/fonts の ofl/notoserifjp/NotoSerifJP[wght].ttf)。ライセンスと著作権表示は `dev/editor-pwa/fonts/OFL-NotoSerifJP.txt`
+  - Noto Sans Mono CJK JP(可変版): `dev/editor-pwa/fonts/NotoSansMonoCJKjp-VF.otf`(notofonts/noto-cjk の Sans/Variable/OTF/Mono/NotoSansMonoCJKjp-VF.otf)。ライセンスと著作権表示は `dev/editor-pwa/fonts/OFL-NotoSansCJK.txt`
+  - STIX Two Math: `dev/editor-pwa/fonts/STIXTwoMath-Regular.ttf`(google/fonts の ofl/stixtwomath/STIXTwoMath-Regular.ttf)。ライセンスと著作権表示は `dev/editor-pwa/fonts/OFL-STIXTwoMath.txt`
+  - Noto Color Emoji(COLRv1): `dev/editor-pwa/fonts/NotoColorEmoji-COLRv1.ttf`(googlefonts/noto-emoji の 2D/fonts/Noto-COLRv1.ttf)。ライセンスと著作権表示は `dev/editor-pwa/fonts/OFL-NotoColorEmoji.txt`
+- OFL は、ソフトウェアに同梱して配ることを認めています。書体だけを売ることはできません。名前を予約している書体(Noto Sans JP・Noto Sans Mono CJK JP は「Source」、STIX Two Math は「TM Math」)の改変版に、その名前を付けてはいけません。使っている書体名にはどちらも入っていません。
+- 保存 HTML には、使っている字・太さだけを切り出した写し(改変版)を入れます。書体の中の名前・著作権・ライセンスの欄は残し、保存 HTML の中にも書体ごとの著作権とライセンスを書いています。
+
+### HarfBuzz(hb-subset)— MIT
+
+- 保存 HTML に書体の使っている字だけを入れるための切り出しに使います。`dev/editor-pwa/vendor/harfbuzz/harfbuzz-subset.wasm` は、npm の `harfbuzzjs@1.6.4` の `dist/harfbuzz-subset.wasm` のままです(改変なし)。
+- harfbuzzjs は MIT(`dev/editor-pwa/vendor/harfbuzz/LICENSE`)、中の HarfBuzz は「Old MIT」(`dev/editor-pwa/vendor/harfbuzz/COPYING-harfbuzz`)です。保存 HTML には入りません。
+
 ### 保存HTML
 
 保存した HTML には、次が入ります。
 
 - 文書の中身（利用者のもの）。**GPL は及びません。**
-- Monolio のスクリプト（ランタイム）とスタイル（`document-format.js`・`document-style.js` が書き出す）。**GPL-3.0-or-later です。**
-  HTML の先頭の注釈に、その旨・著作権者・ライセンスとソースの場所を書いています。
+- Monolio のスクリプト（ランタイム）とスタイル（`document-format.js`・`document-style.js` が書き出す）。**MIT-0（MIT No Attribution。条件なし）です。**
+  作者（woodenCaliper）が、保存 HTML に写す部分を、アプリ本体の GPL-3.0-or-later とは別に MIT-0 でも出しています（2026-12-13）。
+  文書を配る人・受け取る人は、GPL の条件を気にせず使えます。HTML の先頭の注釈に、その旨・著作権者・ソースの場所を書いています。
 - 図（Mermaid）の絵：Mermaid が描いた SVG（Mermaid 本体のコードは入らない）。図のある文書では、注釈に Mermaid（MIT）の表記を足します。
+- 標準の書体の、使っている字だけを切り出した写し(SIL Open Font License 1.1。上の「標準の書体」)。書体の写しは MIT-0 ではなく、それぞれのライセンスのままです。
 - 利用者が添付したファイルや埋め込んだフォント：利用者のものです（フォントは埋め込みが許可されたものを、利用者が選びます）。
 - Mermaid・第三者のスクリプトは、保存 HTML には入りません。
 
 ## デスクトップ版（Tauri）
 
-- **Rust の部品（354個）**：`dev/src-tauri/Cargo.lock` の版で、Windows（`x86_64-pc-windows-msvc`）と Linux（`x86_64-unknown-linux-gnu`）の実行時の依存を数えたもの。
-  Tauri 2（`tauri`・`wry`・`tao` など。Apache-2.0 OR MIT）、`tauri-plugin-dialog`・`tauri-plugin-fs`・`tauri-plugin-deep-link`・`tauri-plugin-single-instance`（保存HTMLの「Monolio で開く」を受ける。Issue #329）、`windows-sys`、Linux では `gtk`・`gio`・`webkit2gtk` の Rust の結び付け（MIT）など。
+- **Rust の部品（359個）**：`dev/src-tauri/Cargo.lock` の版で、Windows（`x86_64-pc-windows-msvc`）と Linux（`x86_64-unknown-linux-gnu`）の実行時の依存を数えたもの。
+  Tauri 2（`tauri`・`wry`・`tao` など。Apache-2.0 OR MIT）、`tauri-plugin-dialog`・`tauri-plugin-fs`・`tauri-plugin-deep-link`・`tauri-plugin-single-instance`（保存HTMLの「Monolio で開く」を受ける。Issue #329）、`fontdb`（PC の書体の一覧と書体のファイルを読む。MIT。Issue #400）、`windows-sys`、Linux では `gtk`・`gio`・`webkit2gtk` の Rust の結び付け（MIT）など。
   ライセンスの内訳：
 
   | ライセンス表記 | 個数 |

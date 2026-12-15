@@ -2,7 +2,7 @@
 // Copyright (C) woodenCaliper
 // Windows のデスクトップ版(exe)の保存まわりを確かめる(v281)。Linux 版(linux-save-e2e.mjs)と違い、「外での書き換え」の確かめは無い。
 // exe は WebView2 のデバッグの口つきで立て、画面の中は Playwright(CDP)で、OS の画面は windows-dialog.ps1 で操作する。
-// 使い方(Windows): node src-tauri/windows-save-e2e.mjs <exe の場所>。OS の画面は窓のメッセージで操作する(前に出さない・キーを送らない)ので、流している間も PC を使ってよい
+// 使い方(Windows): node src-tauri/windows-save-e2e.mjs <exe の場所>。OS の画面は窓のメッセージで操作し(前に出さない・キーを送らない)、窓は画面の外に置くので、流している間もマウスで PC を使ってよい。キーボードでは打たない(OS の画面が出るたびに焦点を取り、打った字がそこに入る。docs/handover/platform.md の「保存まわりを確かめる」)
 import { chromium } from "../node_modules/playwright-core/index.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, existsSync } from "node:fs";
@@ -17,7 +17,11 @@ mkdirSync(dir, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const dialog = (args) => { try { return execFileSync("pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", dialogScript, ...args, "-ProcessId", String(app.pid)], { encoding: "utf8" }).trim(); } catch (e) { return "error " + String(e.stdout || e.message).trim(); } };
 const manifestOf = (file) => { const html = readFileSync(file, "utf8"); const m = 'id="document-manifest">'; const s = html.indexOf(m) + m.length; return JSON.parse(html.slice(s, html.indexOf("</script>", s))); };
+// 窓は画面の外へ移し続ける(windows-offscreen.ps1)。目で見たいときは E2E_SHOW=1。
+const offscreen = process.env.E2E_SHOW === "1" ? null : spawn("pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("./windows-offscreen.ps1", import.meta.url))], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+if (offscreen) await new Promise((r) => { offscreen.stdout.on("data", (d) => { if (String(d).includes("ready")) r(); }); offscreen.on("exit", r); });
 const app = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9334" }, stdio: "ignore" });
+offscreen?.stdin.end(app.pid + "\n");
 const results = {};
 let browser = null;
 try {
@@ -104,6 +108,7 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   app.kill();
+  offscreen?.kill();
   console.log(JSON.stringify(results, null, 1));
   setTimeout(() => process.exit(0), 300);
 }

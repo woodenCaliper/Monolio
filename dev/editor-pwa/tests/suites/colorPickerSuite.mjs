@@ -66,14 +66,14 @@ export default async function colorPickerSuite({ context }) {
     });
     await fresh.keyboard.press("Escape");
     result.colorPickerOneButtonOnePanel = look.buttons === 1 && look.open && !look.oldParts && look.titles.join("|") === "文字の色|背景の色";
-    result.colorPickerHasTitlesAndOneRow = look.textCount === 10 && look.textRows === 1 && look.textSamples === 10;
-    result.colorPickerBackgroundShowsSample = look.swatches === 10 && look.samples === 10 && look.clear === "背景の色を消す" && look.clearInside;
+    result.colorPickerHasTitlesAndOneRow = look.textCount === 11 && look.textRows === 1 && look.textSamples === 11;
+    result.colorPickerBackgroundShowsSample = look.swatches === 11 && look.samples === 11 && look.clear === "背景の色を消す" && look.clearInside;
     result.colorPickerLookEvidence = look;
 
     await selectText(null);
     await pick("text", 1);
     await selectText(null);
-    await pick("background", 7);
+    await pick("background", 8);
     await selectText("AAA");
     await fresh.locator("#format-color-trigger").click();
     await fresh.waitForTimeout(150);
@@ -83,7 +83,7 @@ export default async function colorPickerSuite({ context }) {
         sampleHidden: getComputedStyle(item.querySelector(".color-sample")).display === "none" }));
     });
     await fresh.keyboard.press("Escape");
-    result.colorPickerChecksCurrentColor = checked.length === 1 && checked[0].index === 7 && checked[0].mark && checked[0].sampleHidden;
+    result.colorPickerChecksCurrentColor = checked.length === 1 && checked[0].index === 8 && checked[0].mark && checked[0].sampleHidden;
     result.colorPickerCheckEvidence = checked;
     const button = await fresh.evaluate(() => ({
       glyph: getComputedStyle(document.querySelector("#format-color-trigger #format-background-indicator")).backgroundColor,

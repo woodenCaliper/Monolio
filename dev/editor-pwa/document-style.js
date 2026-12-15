@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) woodenCaliper
+// 保存 HTML に書き出す部分(ランタイムのスクリプトとスタイル)は、MIT-0 でも出している(保存 HTML の注釈。THIRD_PARTY_NOTICES.md の「保存HTML」)。
 // 本文の見た目の正(Issue #201)。エディタの画面と保存HTMLの両方が、ここの値と規則を使う。
 // 色と寸法は TOKENS の1か所だけ。CSS の中では var(--doc-…) で使い、値を直に書かない(テスト documentStyleSingleSource が見る)。
 // 同じ名前の部品(エディタと保存HTMLで要素とクラスが同じもの)の規則は SHARED_CSS の1か所。
@@ -78,9 +79,13 @@ window.DocumentStyle = (() => {
     keyword: "#cf222e", string: "#0a3069", comment: "#636c76", number: "#0550ae", function: "#8250df",
     tag: "#116329", attr: "#0550ae", meta: "#953800", variable: "#953800", heading: "#0550ae",
   };
+  // 標準の書体は同梱の Noto(Issue #387。font-subset.js が読み込み、保存 HTML には使っている字だけ埋め込む)。絵文字の書体は本文の書体の後ろに置く
+  // (前に置くと、絵文字の書体が持つ数字や # が絵文字の書体で描かれる)。後ろの OS の書体は、同梱の書体を読めなかったときの代わり。
   const SIZES = {
-    font: 'system-ui,-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif',
-    mono: 'ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace',
+    font: '"Noto Sans JP","Noto Color Emoji",system-ui,-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif',
+    mono: '"Noto Sans Mono CJK JP","Noto Color Emoji",ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace',
+    serif: '"Noto Serif JP","Noto Color Emoji","Hiragino Mincho ProN","Yu Mincho",YuMincho,"MS PMincho",serif',
+    math: '"STIX Two Math","Cambria Math",math',
     "font-size": "15px",
     "line-height": "1.5",
     "title-size": "42px",
@@ -127,6 +132,11 @@ window.DocumentStyle = (() => {
     return fmt.CODE_TOKEN_KINDS.map((kind) => selectorOf(kind) + "{color:" + (literal ? CODE_TOKEN_COLORS[kind] : tok[kind]) + "}").join("");
   }
 
+  // スクロールする箱の中の文字の下に、不透明な背景を置く(Issue #384。HANDOVER §4.90)。WebKitGTK(Linux のデスクトップ版)は、中があふれた箱の中身を
+  // 別の層に分け、箱の背景はその層に入らない。透明な層の文字はサブピクセルで描けず、太字のように濃くなった。箱(透明なら親の背景)の色を直下の子へ
+  // 引き継ぐ。色は同じなので見た目は変わらない。:where で重みを 0 にし、子に背景の規則があればそちらが勝つ。スクロールする箱は、定義の隣でこれを足す
+  // (エディタだけの箱は style.css の先頭の同じ規則)。中が表(表自体に背景がある)の箱には要らない。
+  const fillScrolled = (selector) => `:where(${selector}){background-color:inherit}:where(${selector})>:where(*){background-color:inherit}`;
   const mask = (name) => fmt.iconMaskUrl(name);
   const PAGE_ICON_MASK = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 2.5h8.2l4.3 4.3v14.7H6z'/><path d='M14 2.5v4.5h4.5'/><path d='M9 12.5h6M9 16.5h6'/></svg>") center/contain no-repeat`;
   const BLOCK_LINK_ARROW_MASK = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M7 17L17 7'/><path d='M9 7h8v8'/></svg>") center/contain no-repeat`;
@@ -135,6 +145,8 @@ window.DocumentStyle = (() => {
   const SHARED_CSS = {
     base: [
       `.inline-code{padding:1px 4px;border-radius:4px;background:${c["inline-code-bg"]};color:${c.danger};font-family:${s.mono};font-size:.92em;font-weight:500;box-decoration-break:clone;-webkit-box-decoration-break:clone}`,
+      // 数式は数式用の作り(MATH)を持つ書体で組む。本文の書体を継ぐと、分数・根号の線の太さや大きな記号を OS の数式用の書体で補うことになり、PC ごとに変わる。
+      `.math-block math,.inline-math math{font-family:${s.math}}`,
       `.inline-math{padding:0 2px}.inline-math math{display:inline-block}.inline-math.math-error{border-radius:4px;background:${c["error-bg"]};color:${c.danger};font-family:${s.mono};font-size:.92em}`,
       `.figure-ref.is-missing{color:${c.danger}}`,
       `.figure-ref.is-page::before{content:"";display:inline-block;width:1.05em;height:1.05em;margin-right:.18em;vertical-align:-.17em;background:currentColor;-webkit-mask:${PAGE_ICON_MASK};mask:${PAGE_ICON_MASK}}`,
@@ -156,6 +168,7 @@ window.DocumentStyle = (() => {
     mathBlock: [
       ".math-block{padding:6px 8px;text-align:center;font-size:1.12em;line-height:1.5}.math-block math{display:inline-block}.math-block:empty::before{content:\"\\200b\"}",
       `.math-block>.math-error{margin:6px 0 0;padding:7px 9px;border:1px solid ${c["error-line"]};border-radius:7px;background:${c["error-bg"]};color:${c.danger};font-family:${s.mono};font-size:12px;line-height:1.5;white-space:pre;overflow-x:auto;text-align:left}`,
+      fillScrolled(".math-block>.math-error"),
     ].join("\n"),
     // エディタと保存HTMLの土台の button の規則に負けないよう、寸法・枠・地・字はすべて書く(Issue #268)。
     // 閉じるボタンを選んだときは枠を白にする(外に輪を足すと、開いた直後に枠と輪が二重に見えた)。帯の中のボタンは、選んだとき内側に輪を出す(枠と重ならない)。
@@ -182,6 +195,7 @@ window.DocumentStyle = (() => {
     menu: [
       `.popover{position:fixed;z-index:26;box-sizing:border-box;width:min(360px,calc(100vw - 24px));max-height:min(340px,calc(100vh - 24px));overflow:auto;overscroll-behavior:contain;border:1px solid ${c.line};border-radius:8px;background:${c.surface};box-shadow:0 12px 36px ${c.shadow};padding:6px;color:${c.ink};font-size:${s["font-size"]};line-height:1.55;font-family:${s.font}}`,
       ".popover[hidden]{display:none}.popover *{box-sizing:border-box}",
+      fillScrolled(".popover"),
       // 目次のメニューは、狭い画面の目次オーバーレイ(z-index 25)より上に出す。.popover と同じ詳細度だと後に書かれた規則に負けるので、2つのクラスで指定する。
       ".popover.page-menu{z-index:30;width:min(260px,calc(100vw - 24px))}",
       // 図を取り出すメニューは、拡大表示(エディタ 80・保存HTML 20)の上にも出す(Issue #294)。
@@ -354,7 +368,7 @@ window.DocumentStyle = (() => {
     `.doc-chart{margin:${CHART_MARGIN_TOP} 0 ${CHART_MARGIN_BOTTOM}}.doc-chart-canvas{margin-top:18px;padding:6px;border:1px solid ${c.line};border-radius:8px;background:${c.surface};overflow-x:auto}`,
     `.doc-chart svg{display:block;width:100%;max-width:660px;height:auto}`,
     `.doc-mermaid-canvas svg{margin:0 auto}.doc-diagram-canvas svg{width:auto;max-width:100%;margin:0 auto}`,
-    `.doc-chart-source{margin:0}.doc-chart-source summary{cursor:pointer;color:${c.muted};font-size:12px;line-height:24px}.doc-chart-source pre{margin:4px 0 0;padding:7px 9px;border:1px solid ${c.line};border-radius:7px;background:${c.soft};font-family:${s.mono};font-size:12px;overflow-x:auto}`,
+    `.doc-chart-source{margin:0}.doc-chart-source summary{cursor:pointer;color:${c.muted};font-size:12px;line-height:24px}.doc-chart-source pre{margin:4px 0 0;padding:7px 9px;border:1px solid ${c.line};border-radius:7px;background:${c.soft};font-family:${s.mono};font-size:12px}`,
     `.todo{position:relative;padding-left:calc(${s["todo-width"]} + ${s["marker-gap"]})}.todo-mark{position:absolute;left:0;top:calc(var(--marker-line-center) - 8px);line-height:0;user-select:none}.todo-mark svg{display:block;width:16px;height:16px}.todo-text{display:block}.page-link-icon{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em}.page-link-icon svg{display:block;width:100%;height:100%}.todo.done{text-decoration:line-through;color:${c.muted}}`,
     `.attachment{border:1px solid ${c.line};border-radius:8px;background:${c.surface};padding:10px 12px;margin:${ATTACHMENT_MARGIN} 0;display:flex;justify-content:space-between;gap:10px;align-items:center}`,
     `.image-attachment{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:${IMAGE_MARGIN_TOP} 0 ${IMAGE_MARGIN_BOTTOM}}.image-attachment[data-align="center"]{align-items:center}.image-attachment[data-align="right"]{align-items:flex-end}.image-attachment img,.image-attachment video{display:block;box-sizing:border-box;width:var(--image-width,100%);height:auto;border:1px solid ${c.line};border-radius:7px;background:${c["media-bg"]}}.image-attachment video{background:${c["video-bg"]}}.video-unplayable{box-sizing:border-box;width:100%;padding:10px 12px;border:1px solid ${c["notice-line"]};border-radius:8px;background:${c["notice-bg"]};color:${c["notice-ink"]};font-size:13px}.image-attachment.is-unplayable figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}.image-attachment figcaption{display:none}.image-attachment:hover figcaption,.image-attachment:focus-within figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}`,
@@ -369,7 +383,7 @@ details::details-content{content-visibility:visible;display:block}details.toggle
 h2,h3,h4,h5,h6,details.toggle>summary{break-after:avoid}tr,img,figure,pre,.doc-chart,.doc-math,.todo,li,.numbered-item,.attachment,.toc{break-inside:avoid}thead{display:table-header-group}.page-break{break-after:page}
 .doc-chart-source,.attachment button{display:none}.doc-caption-table{break-after:avoid}
 p:has(+ :is(.doc-chart,figure,.doc-math,table,.doc-caption-table)){break-after:avoid}}`,
-  ].join("\n"));
+  ].join("\n")) + "\n" + fillScrolled(".doc-chart-canvas");
   // ---- 段組みの枠(render-unify ③ の 11。エディタと保存HTMLで同じ要素・同じ規則) ----
   // 列の中の余白(行のつまみの欄の分)はそれぞれの組みに置く。積む規則が勝つよう本文の規則の後に置く。
   const COLUMNS_CSS = scoped([
@@ -387,7 +401,11 @@ p:has(+ :is(.doc-chart,figure,.doc-math,table,.doc-caption-table)){break-after:a
   const TREE_ITEM_MIDDLE = `calc(${s["block-pad"]} + 4px + .75em)`;
   const PAGE_TREE_CSS = [
     PAGE_TREE_BASE_CSS,
-    `html.doc-pages-ready .doc-page-tree{display:block;flex:none;position:sticky;top:0;width:var(--doc-page-tree-width,240px);max-width:none;height:100vh;margin:0;overflow:auto;box-sizing:border-box;border:0;border-right:1px solid ${c.line};border-radius:0;background:${c.soft};padding:14px 8px 24px;line-height:${s["line-height"]}}html.doc-pages-ready .doc-page-tree.is-collapsed{display:none}`,
+    // z-index:1 は、目次を本文より上に描かせるため(Issue #384)。WebKitGTK(Linux のデスクトップ版)は、スクロールする sticky の目次を合成の層にし、
+    // それより後に描く本文のブロック(position:relative)を、透明な別の層へ上げる。透明な層の文字はサブピクセルで描けず、太字のように濃くなった
+    // (見出しは二重の太字に見える)。z-index:0 では描く順が変わらず直らない。
+    `html.doc-pages-ready .doc-page-tree{display:block;flex:none;position:sticky;top:0;z-index:1;width:var(--doc-page-tree-width,240px);max-width:none;height:100vh;margin:0;overflow:auto;box-sizing:border-box;border:0;border-right:1px solid ${c.line};border-radius:0;background:${c.soft};padding:14px 8px 24px;line-height:${s["line-height"]}}html.doc-pages-ready .doc-page-tree.is-collapsed{display:none}`,
+    fillScrolled(".doc-page-tree"),
     `.doc-page-tree-resizer{display:none}html.doc-pages-ready .doc-page-tree-resizer{display:block;flex:none;position:sticky;top:0;align-self:flex-start;z-index:6;width:9px;height:100vh;margin:0 -4px 0 -5px;outline:0;cursor:col-resize;touch-action:none}.doc-page-tree-resizer::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:3px;background:${c.accent};opacity:0;transition:opacity .12s ease}.doc-page-tree-resizer:hover::after,.doc-page-tree-resizer:focus-visible::after{opacity:.55}.doc-page-tree-resizer.resizing::after{opacity:1}html.doc-pages-ready .doc-page-tree.is-collapsed+.doc-page-tree-resizer{display:none}html.doc-page-tree-resizing,html.doc-page-tree-resizing *{cursor:col-resize!important;user-select:none}`,
     `.doc-page-tree-heading,.doc-page-tree-section{padding:2px 8px 8px;color:${c.muted};font-size:12px;font-weight:700}.doc-page-tree-section{margin-top:14px;padding-top:4px}`,
     `.doc-page-tree ul{margin:0;padding:0}.doc-page-tree ul ul{padding-left:18px}.doc-page-tree ul>li{padding-left:0;white-space:normal}.doc-page-tree ul>li::before{content:none}.doc-page-tree ul ul>li{position:relative}.doc-page-tree ul ul>li::before,.doc-page-tree ul ul>li::after{content:"";position:absolute;left:-10px;width:auto;height:auto;border-radius:0;transform:none;background:none;pointer-events:none}.doc-page-tree ul ul>li::before{top:0;bottom:0;border-left:1px solid ${c.rule}}.doc-page-tree ul ul>li:last-child::before{bottom:auto;height:${TREE_ITEM_MIDDLE}}.doc-page-tree ul ul>li::after{top:${TREE_ITEM_MIDDLE};width:13px;border-top:1px solid ${c.rule}}`,
@@ -404,7 +422,9 @@ p:has(+ :is(.doc-chart,figure,.doc-math,table,.doc-caption-table)){break-after:a
   // 2ページ以上のときだけ足す。スクリプトが動いたとき(html.doc-pages-ready)だけ今のページ以外を隠す。動かなければ、全ページが縦に並ぶ表示のまま、目次は本文の上にリンクの箱として出る。印刷は全ページ。
   const PORTABLE_PAGES_CSS = [
     `.doc-page-bar{display:none}.doc-page-tree{box-sizing:border-box;width:calc(100% - 40px);max-width:860px;margin:24px auto 0;padding:12px 14px;border:1px solid ${c["toc-line"]};border-radius:6px;background:${c["toc-bg"]}}`,
-    `html.doc-pages-ready .doc-app{display:flex;align-items:flex-start;min-height:100vh}html.doc-pages-ready .doc-view{flex:1;min-width:0;overflow-x:clip}`,
+    // 本文の欄(.doc-view)は横を切り抜かない(Issue #384)。位置の指定がある箱が切り抜くと、WebKitGTK は中の位置の指定がある本文(箇条書きなど)を
+    // 透明な層へ回し、文字が太字のように濃くなった。題名の帯の影が左へ伸びる分は、上に描く目次(z-index と不透明な背景)が隠す。
+    `html.doc-pages-ready .doc-app{display:flex;align-items:flex-start;min-height:100vh}html.doc-pages-ready .doc-view{flex:1;min-width:0}`,
     `html.doc-pages-ready .doc-page:not(.is-current){display:none}html.doc-pages-ready .doc-page>h1.page-title{margin-top:0}`,
     `html.doc-pages-ready .doc-page-bar{flex-wrap:wrap}.doc-page-bar>.doc-page-path{flex:0 0 100%}`,
     `html.doc-pages-ready .doc-page-bar{display:flex;gap:2px;position:sticky;top:0;z-index:5;padding:8px 12px;border-bottom:1px solid ${c["faint-line"]};background:${c["bar-bg"]}}`,
@@ -418,6 +438,7 @@ p:has(+ :is(.doc-chart,figure,.doc-math,table,.doc-caption-table)){break-after:a
     + `.doc-backlinks>summary:hover,.doc-backlinks[open]>summary{background:${c.soft};color:${c.ink}}`
     + `.doc-backlinks-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:26;box-sizing:border-box;width:min(340px,calc(100vw - 24px));max-height:min(420px,calc(100vh - 24px));overflow:auto;border:1px solid ${c.line};border-radius:8px;background:${c.surface};box-shadow:0 12px 36px ${c.shadow};padding:6px;color:${c.ink}}`
     + `.doc-backlinks-head{padding:4px 8px;color:${c.muted};font-size:12px}`
+    + fillScrolled(".doc-backlinks-menu")
     + `.doc-backlinks .menu-item{box-sizing:border-box;display:grid;grid-template-columns:30px 1fr;gap:8px;align-items:center;padding:5px 9px;border-radius:6px;color:${c.ink};text-decoration:none}`
     + `.doc-backlinks .menu-item:hover,.doc-backlinks .menu-item:focus-visible{background:${c.soft}}`
     + `.doc-backlinks .menu-icon{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:5px;background:${c.soft};color:${c.muted}}.doc-backlinks .menu-icon .ui-icon{width:18px;height:18px}`
@@ -437,6 +458,7 @@ p:has(+ :is(.doc-chart,figure,.doc-math,table,.doc-caption-table)){break-after:a
   // 見出しの場所の縮む割合は 親 4 : 今の見出し 1。
   const PORTABLE_HEADING_PATH_CSS = `.doc-heading-path{position:fixed;z-index:4;display:flex;align-items:center;box-sizing:border-box;height:30px;padding-right:16px;border-bottom:1px solid ${c.line};background:${c.surface};box-shadow:0 4px 10px ${c["shadow-soft"]};font-size:13.5px;line-height:1.5;white-space:nowrap;overflow:hidden}.doc-heading-path[hidden]{display:none}`
     + `.doc-heading-path button{flex:0 4 auto;min-width:2.5em;overflow:hidden;text-overflow:ellipsis;padding:0;border:0;background:none;color:${c.muted};font:inherit;font-weight:500;cursor:pointer}.doc-heading-path button:last-child{flex-shrink:1;color:${c.ink};font-weight:650}.doc-heading-path button:hover{color:${c.ink};text-decoration:underline}.doc-heading-path span{flex:none;margin:0 8px;color:${c.sep}}`
+    + `.doc-heading-path .doc-heading-path-fold{flex:none;min-width:0;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:3px;border-radius:4px;color:${c.muted}}.doc-heading-path .doc-heading-path-fold:hover{background:${c.soft};color:${c.ink};text-decoration:none}.doc-heading-path .doc-heading-path-fold svg{width:9px;height:9px}`
     + "@media print{.doc-heading-path{display:none!important}}";
 
   // 見出しの番号と名前のあいだは 0.5em(エディタの ::before と同じ)。目次の番号も同じ間をあける。

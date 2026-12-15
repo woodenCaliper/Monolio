@@ -188,7 +188,20 @@ export default async function portablePagesSuite({ context, browser }) {
     //    1ページの出力を意図して変えたときは、この値を更新すること(変わったことがテストで見える)。
     // v350: 保存形式の版を 2.1 にし(作図のブロック)、作図の絵の CSS を足したので変わった(以前は b324caba…f34c)。
     // v359: アプリの版を 1.1.0 にし、保存HTMLの generator が変わった(以前は 300c9bde…9715)。
-    const SINGLE_PAGE_SHA256_BEFORE_STEP4 = "99a56fb709b0e675634e5faa6568040f638b5869142173b873791d5244d87ed8";
+    // v360: 保存HTMLの見出しの帯に見出し4・5とトグルを閉じる ▼ を足し、帯の CSS と処理が変わった(以前は 99a56fb7…7ed8)。
+    // v361: 保存形式の版を 2.2 に上げ、manifest の formatVersion が変わった(作図のグループ。以前は 42c92e3f…bf01)。
+    // v363: 保存形式の版を 2.3 に上げ、本文の色に青緑を足した(以前は d6c06ebf…a006)。
+    // v366: 保存形式の版を 2.4 に上げ、保存HTMLの画像を入れる仕組みが作図の画像(SVG の image)にも入れるようになった(以前は a83ac160…6d8d)。
+    // v368: 保存形式の版を 2.5 に上げ、manifest の formatVersion が変わった(コメント。以前は ceef7cad…12e9)。
+    // v371: グラフの枠に背景を引き継ぐ規則を足し、グラフのコードの効いていない横スクロールの指定を消した(Issue #384。以前は 9aabee9a…12e4)。
+    // v424: 保存形式の版を 2.6 に上げ、manifest の formatVersion が変わった(作図の切り抜き・ぼかし。以前は v371 の 32917f64…67f8)。
+    // v430: 保存 HTML の先頭のライセンスの注釈を、写した Monolio の部分は MIT-0 という文に変えた(以前は 04c14b65…7333)。
+    // v431: 標準の書体を Noto などにし、書体の並び・数式の書体の規則・注釈(埋め込んだ書体のライセンス)が変わった(以前は 038a10f4…089c)。
+    // v432: 保存形式の版を 2.7 に上げ、manifest の formatVersion が変わった(PC の書体の設定。以前は d715f960…401f)。
+    // v433: 保存形式の版を 2.8 に上げ、manifest の formatVersion が変わった(文字の太さ。以前は e451bd26…692c)。
+    // v434: 保存 HTML の先頭の注釈に、PC の書体はその書体のライセンスのままと書き足した(以前は 505f4a05…5d13)。
+    // v435: アプリの版を 1.2.0 にし、保存HTMLの generator が変わった(以前は 3388c8ce…d6de)。
+    const SINGLE_PAGE_SHA256_BEFORE_STEP4 = "3eb16c41a7c8e875f26f704050f952f230bd7ae449e45442881d4932092f0fc1";
     const singleDigest = await fresh.evaluate(async () => {
       const original = Date.prototype.toISOString;
       Date.prototype.toISOString = () => "2026-01-01T00:00:00.000Z";

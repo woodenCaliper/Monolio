@@ -6,14 +6,14 @@
 //   node sample/build-sample.mjs --lang=en      英語版だけ(文は sample/sample-strings.mjs の表で日本語から置き換える)
 //   --out=<ファイル>  書き出し先を変える(--lang を付けたとき)   --shots=<フォルダ>  画面の写真を出す   --dump=<ファイル>  日本語の文の一覧を書き出して終わる
 // アプリ(editor-pwa)を自前のサーバー(ポート 4177)で開き、アプリの保存(Ctrl+S)と同じ経路で書き出す(グラフの絵・表の式の計算結果は、アプリが描いたものがそのまま入る)。
-// 機能を足したら、sample/sample-doc.mjs にその機能を使う見本を足して、日本語版・英語版の両方を作り直す(CLAUDE.md「機能見本」)。日本語の文を足したら、sample/sample-strings.mjs の EN にも英語を足す(足りないと警告が出る)。
+// 機能を足したら、sample/sample-doc.mjs にその機能を使う見本を足して、日本語版・英語版の両方を作り直す(スキル monolio-docs-build)。日本語の文を足したら、sample/sample-strings.mjs の EN にも英語を足す(足りないと警告が出る)。
 import { chromium } from "playwright-core";
 import { spawn, spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromePath, waitForServer } from "../editor-pwa/tests/lib.mjs";
 import { EN } from "./sample-strings.mjs";
-import { PAGES, TRASH, SETTINGS, SUGGESTIONS } from "./sample-doc.mjs";
+import { PAGES, TRASH, SETTINGS, SUGGESTIONS, COMMENTS } from "./sample-doc.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const flag = (name) => process.argv.find((a) => a.startsWith("--" + name + "="))?.slice(name.length + 3) || "";
 const LANG = flag("lang");
@@ -99,17 +99,19 @@ const built = await page.evaluate(async ([videoBase64, pdfBase64, T, dict, dumpM
   const pages = translate(sample.PAGES);
   const trash = translate(sample.TRASH);
   const suggestions = translate(sample.SUGGESTIONS);
+  const comments = translate(sample.COMMENTS);
   if (dumpMode) return { dump: found };
   const attached = fmt.readPortableHtml(fmt.buildPortableHtml({ pages: [{ id: "P", title: "P", blocks: [] }], fonts: [], attachments: [image, file, video, pdf, audio, model] }));
   const manifest = {
     ...attached.manifest,
-    pages, trash, suggestions,
+    pages, trash, suggestions, comments,
     settings: sample.SETTINGS,
     attachments: translate(attached.manifest.attachments),
   };
   const doc = fmt.documentOf(manifest, attached.attachmentStore, null);
-  return { html: fmt.buildPortableHtml(doc), missing, found };
-}, [sampleVideo, samplePdf, { sensor: tr("センサー"), board: tr("制御基板"), motor: tr("モーター"), caption: tr("システム構成(添付した画像)"), csvHead: tr("時刻,温度,電流") }, EN_MODE ? EN : null, !!DUMPFILE, { PAGES, TRASH, SETTINGS, SUGGESTIONS }, sampleModel]);
+  // アプリの保存と同じく、標準の書体の使っている字を埋め込む(Issue #387)。
+  return window.FontSubset.embed(fmt.buildPortableHtml(doc)).then((html) => ({ html, missing, found }));
+}, [sampleVideo, samplePdf, { sensor: tr("センサー"), board: tr("制御基板"), motor: tr("モーター"), caption: tr("システム構成(添付した画像)"), csvHead: tr("時刻,温度,電流") }, EN_MODE ? EN : null, !!DUMPFILE, { PAGES, TRASH, SETTINGS, SUGGESTIONS, COMMENTS }, sampleModel]);
 
 if (DUMPFILE) {
   await writeFile(DUMPFILE, JSON.stringify(built.dump, null, 1), "utf8");

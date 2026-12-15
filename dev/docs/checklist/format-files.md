@@ -70,7 +70,8 @@
 - 外の書き換え(ファイルの見張り)の木の扱い: 子ごと消したブロックは1か所の削除、子の下に足したブロックは親の最初の子・前の兄弟の後ろ、
   親の変わったブロックは新しい場所に足して元を消す。子を残して消した所・子のあるブロックの種類の変更は取り込まない(子まで消えるため) → `watchTreeEditsAsSubtrees`
 - 形式の版は 2.0。黄金ハッシュ(1ページの保存HTML)を更新 → `formatVersionIs20` `formatVersionBumpedForPages` `portableSinglePageMatchesStep3Output`
-- AI 向けの案内(docs/format/index.md)の 2 章の文書の JSON の例をそのまま開ける(書式・参照・入れ子・式) → `aiGuideDocumentExampleOpens`
+- AI 向けの案内(../docs/format/index.md)の 2 章の文書の JSON の例をそのまま開ける(書式・参照・入れ子・式) → `aiGuideDocumentExampleOpens`
+- 保存ファイルの注釈・README・公開ページの入口が指す GitHub Pages のリンク先(形式の案内 `…/Monolio/format/` など)が、いちばん上の `docs/` にある(Pages はそこだけを配る。v347 で案内が dev/docs/ へ移って 404 になっていた) → `pagesLinksPointIntoDocs`
 - 文書チェック: 書式の無い段落(html なし。2.0 で開いた文書はすべて)の文中の数式の誤りも見つける → `checkFindsMathErrors`
 - ブロックの文字色と背景色は両方持てる(エディタの中は color・bgColor の2つの欄。開いて保存し直しても両方残る。色のメニューは選んだ側だけを変える) → `format2BlockBothColorsKept` `colorBothVisibleOnScreen` `colorChangingOneKeepsOther` `colorBothSurviveSave`
 - 既知の制限: 番号の形(listStyle)は続きの最初の項目にだけ書くので、開き直したあと最初の項目を消すと、続きの形は既定に戻る。
@@ -232,3 +233,30 @@
   最後のタブを閉じた窓は閉じる(`dropOnOtherStripMovesTab` `movedTabKeepsUndoHistory` `movedTabKeepsOneDraft` `dragOutOpensNewWindow` `closingLastTabClosesWindow` `noPageErrors`。`tabsSuite`)
 - Rust: 保存していない変更の印は窓ごと。切り離した窓へ渡す印は英数字だけ(`tab_window_tests`。cargo test)
 - ※デスクトップ版の窓を作る・窓ごとの閉じる確かめ・OS のドラッグは自動テストに無い。exe で確かめる(スキル monolio-exe-check)
+
+## 標準の書体(v431。Issue #387)
+- エディタは同梱の Noto(本文 Noto Sans JP・明朝 Noto Serif JP・等幅 Noto Sans Mono CJK JP・数式 STIX Two Math・絵文字 Noto Color Emoji)で描く → `editorUsesBundledNoto`
+- 保存 HTML には、使っている書体だけを、使っている字・太さだけ入れる(本文だけの文書に等幅・数式・明朝は入らない。題名の太さ 760 まで入る) → `savedEmbedsOnlyUsedFonts` `savedEmbedsCodeMathEmojiFonts`
+- 保存 HTML をブラウザで開くと、埋め込んだ書体で描く(コード・数式も) → `savedHtmlRendersWithEmbeddedFonts`。保存 HTML に書体ごとのライセンスの表記 → `savedFontsCarryLicense`
+- 数式はエディタと保存 HTML で同じ位置(数学用の斜体の字も入る) → `mathBlockSameInEditorAndSaved`(mathParitySuite)
+- 第三者の表記に書体と HarfBuzz → `licenseNoticeListsStandardFonts`(licenseSuite)
+  - 開き直して前に無かった字を書き足し、保存し直すと、その字も書体に入る → `reopenedDocumentEmbedsNewChars`
+  (いずれも standardFontsSuite。ほかは書いたスイート)
+
+## PC の書体(v432。Issue #400)
+- 標準のほかの書体は PC の書体から選ぶ。「フォントを埋め込む」(ファイルを選んで丸ごと入れる)は無い → `fontFileMenuIsGone`。一覧の「PC のフォント」から付けると「この文書の書体」へ移る → `pcFontListed` `embeddedFontGrouped`(fontPickerSuite)
+- 保存すると、その書体で書いた字だけを WOFF で入れる(書いていない字は入らない)。同じ字のまま保存し直すと中身は同じ → `pcFontSavedAsUsedCharsOnly` `resavingSameCharsKeepsFont`
+- PC にある書体は、文書の中身ではなく PC の書体で描く → `pcFontNotRegisteredWhenInstalled`
+- 添付メニューの「書体の埋め込み…」で書体と大きさを出し、「書体を丸ごと」を選べる。文書ごとの設定 → `fontEmbedPopoverListsFonts` `fullEmbedKeepsAllChars` `fontEmbedSettingIsPerDocument`
+- PC に無い書体: 保存されていた字で描き、注意を出す。保存し直しても中身を残す → `missingPcFontWarns` `missingPcFontDrawsSavedChars` `missingPcFontKeptOnResave`
+- 前の作りで書体を丸ごと入れた文書は「丸ごと」の設定になり、保存し直しても丸ごと → `legacyWholeFontDocumentIsFull` `legacyWholeFontKeptOnResave`
+- 埋め込み禁止の書体(fsType)は入れずに知らせる。一部不可の書体は、使っている字だけでは入れず、丸ごとなら入れる → `restrictedFontNotEmbedded` `restrictedFontWarns` `noSubsetFontNotEmbeddedAsSubset` `noSubsetFontEmbeddedWhole`。「書体の埋め込み…」の窓も同じ判定で見せ、禁止の書体を合計に数えない・窓がスクロールせずに収まる → `restrictedFontShownAsNotEmbeddable` `fontEmbedPopoverFitsWithoutScroll`(v434)
+  (いずれも pcFontsSuite。ほかは書いたスイート)
+- デスクトップ版は Rust(fontdb)が OS の書体を読む。exe で確かめる(テストは偽の PC の書体を使う。lib.mjs の `usePcFonts`)
+
+## 文字の太さ(W1〜W9。v433)
+- 書式バーの「W4 ▼」の一覧は W1〜W9。選んだ字だけがその太さになり、保存形式の `weight` に入る → `weightMenuListsW1ToW9` `weightAppliesToSelectionOnly` `weightSavedAsFormatMark`
+- 保存して開き直しても同じ太さ。保存 HTML の本文の書体はその太さまで入る → `weightSurvivesReopen` `savedSubsetCoversWeight`
+- 太字の字に W4 → W4(保存形式に太字と太さを重ねない)。太さを付けた字に太字ボタン → W7、もう一度 → W4 → `weightOverridesBold` `boldButtonOnWeightIsW7`
+- 手で書いた `weight` は 100 刻みに丸め、太字と重ねない → `weightMarkNormalized`
+  (いずれも fontWeightSuite)

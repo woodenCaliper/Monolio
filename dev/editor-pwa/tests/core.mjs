@@ -2,7 +2,7 @@
 // Copyright (C) woodenCaliper
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DOWNLOADS, FIXTURE, FONT_FAMILY, FONT_FIXTURE, OUT, PORT, UNUSED_FONT_FAMILY, UNUSED_FONT_FIXTURE, clickNeutralArea, seedStarterBlocks, manifestOfHtml, downloadedFiles, dragBlock, insertBlock, openMenu, pickFont, setFontSize, sha256, nextFrames } from "./lib.mjs";
+import { DOWNLOADS, FIXTURE, FONT_FAMILY, FONT_FIXTURE, OUT, PORT, UNUSED_FONT_FAMILY, UNUSED_FONT_FIXTURE, usePcFonts, clickNeutralArea, seedStarterBlocks, manifestOfHtml, downloadedFiles, dragBlock, insertBlock, openMenu, pickFont, setFontSize, sha256, nextFrames } from "./lib.mjs";
 
 // 通しのスモークテスト(1つのページで文書を育てながら順に確かめる)。後半は前半の文書の状態を
 // 引き継ぐので、分けずに1つのスイートにしてある。スイートの名前は coreSuite(--only=coreSuite)。
@@ -15,6 +15,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     if (dialogAction === "accept") dialog.accept();
     else dialog.dismiss();
   });
+  await usePcFonts(page, [{ family: FONT_FAMILY, path: FONT_FIXTURE }, { family: UNUSED_FONT_FAMILY, path: UNUSED_FONT_FIXTURE }]);
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "domcontentloaded" });
 
   // 新しい文書は空の段落1つで始まる。この通しのスモークは見出し1・段落・ToDo の3つから文書を育てる形なので、先にその3つにする。
@@ -425,12 +426,12 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   });
   await selectWords(4);
   // 選んだ書体が付くことは fontPickerSuite の mousePickAppliesFont が見る(ここは下の再描画の確かめの準備)。
-  await pickFont(page, "Serif (環境標準)");
+  await pickFont(page, "Serif (Noto Serif JP)");
   const defaultFontOption = await page.evaluate(() => {
     const option = document.querySelector("#format-font-list .font-option");
     return { label: option?.textContent || "", value: option?.dataset.value ?? null };
   });
-  const defaultFontOptionShowsFontName = defaultFontOption.label === "Sans-serif (環境標準)"
+  const defaultFontOptionShowsFontName = defaultFontOption.label === "Sans-serif (Noto Sans JP)"
     && defaultFontOption.value === "";
   const defaultFontOptionFitsSelect = await page.evaluate(() => {
     const select = document.querySelector("#format-font");
@@ -540,7 +541,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
       && [...editable.querySelectorAll("span")].some((node) => node.style.fontSize === "20px");
   });
   await selectStepperSample();
-  await pickFont(page, "Serif (環境標準)");
+  await pickFont(page, "Serif (Noto Serif JP)");
   await page.waitForTimeout(80);
   await page.locator("#format-italic").click();
   await page.waitForTimeout(80);
@@ -576,7 +577,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     editable.replaceChildren();
     const small = document.createElement("span");
     small.style.fontSize = "12px";
-    small.style.fontFamily = '"Hiragino Mincho ProN", "Yu Mincho", YuMincho, "MS PMincho", serif';
+    small.style.fontFamily = window.SingleHtmlFormat.DOCUMENT_FONT_STACKS.serif;
     small.textContent = "mixedA";
     const large = document.createElement("span");
     large.style.fontSize = "24px";
@@ -619,7 +620,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   const uniformLarge = await mixedToolbar(6, 12);
   const mixedBoth = await mixedToolbar(0, 12);
   const uniformSelectionShowsItsOwnSize = uniformSmall.size === "12"
-    && uniformSmall.font === "Serif (環境標準)"
+    && uniformSmall.font === "Serif (Noto Serif JP)"
     && uniformLarge.size === "24";
   const mixedSelectionBlanksSizeAndFont = mixedBoth.size === "" && mixedBoth.font === "";
   const mixedFontOptionStaysHidden = await page.evaluate(() => {
@@ -741,7 +742,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   await page.mouse.click(dragPoints.to.x + 60, dragPoints.to.y);
   await page.waitForTimeout(120);
   await dragSelectMixed(false);
-  await pickFont(page, "Monospace (環境標準)");
+  await pickFont(page, "Monospace (Noto Sans Mono CJK JP)");
   await page.waitForTimeout(150);
   const fontSelectWorksAfterMouseDragSelection = await page.evaluate(() => {
     const editable = [...document.querySelectorAll("#blocks .block-content")]
@@ -809,7 +810,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   await page.mouse.move(acrossEnd2.x, acrossEnd2.y, { steps: 10 });
   await page.mouse.up();
   await page.waitForTimeout(150);
-  await pickFont(page, "Monospace (環境標準)");
+  await pickFont(page, "Monospace (Noto Sans Mono CJK JP)");
   await page.waitForTimeout(200);
   const crossBlockFontRows = await selkindRows();
   const crossBlockSelectionAcceptsFont = crossBlockFontRows.length === 2
@@ -926,7 +927,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   await page.locator("#blocks .block-content", { hasText: "combo target" })
     .dblclick({ position: { x: 14, y: 8 } });
   await page.waitForTimeout(120);
-  await pickFont(page, "Serif (環境標準)");
+  await pickFont(page, "Serif (Noto Serif JP)");
   await page.waitForTimeout(180);
   const doubleClickSelectionAcceptsFont = (await comboEditable()).html.includes("Hiragino Mincho ProN");
 
@@ -1365,17 +1366,18 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     await document.fonts.ready;
     const labels = [...document.querySelectorAll("#format-font-list .font-option")].map((option) => option.textContent);
     return {
-      inPicker: labels.includes("Sans-serif (環境標準)")
-        && labels.includes("Serif (環境標準)")
-        && labels.includes("Monospace (環境標準)"),
-      bundledFaces: [...document.fonts]
-        .filter((item) => /Noto Sans JP|Noto Serif JP|M PLUS 1 Code/.test(item.family)).length,
+      inPicker: labels.includes("Sans-serif (Noto Sans JP)")
+        && labels.includes("Serif (Noto Serif JP)")
+        && labels.includes("Monospace (Noto Sans Mono CJK JP)"),
+      bundledFaces: [...document.fonts].filter((item) => /Noto Sans JP/.test(item.family)).length,
+      oldBundledFaces: [...document.fonts].filter((item) => /M PLUS 1 Code/.test(item.family)).length,
       stylesheetLinks: [...document.querySelectorAll('link[rel="stylesheet"]')].map((node) => node.getAttribute("href")),
     };
   });
   const osFontStacksAppearInPicker = osFontListing.inPicker;
   // 判定は後段の removedFeaturesStayGone にまとめる。
-  const bundledFontsAreGone = osFontListing.bundledFaces === 0
+  // v122 で外した、丸ごと同梱の書体(M PLUS 1 Code と bundled-fonts の CSS)は戻さない。標準の Noto は同梱する(Issue #387。保存 HTML には使っている字だけ)。
+  const bundledFontsAreGone = osFontListing.bundledFaces >= 1 && osFontListing.oldBundledFaces === 0
     && osFontListing.stylesheetLinks.every((href) => !String(href).includes("bundled-fonts"));
   const noFontEmbeddedByDefault = await page.evaluate(() => (
     [...document.querySelectorAll("#attachment-summary > *")]
@@ -1394,7 +1396,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     selection.addRange(range);
   });
   await page.waitForTimeout(80);
-  await pickFont(page, "Monospace (環境標準)");
+  await pickFont(page, "Monospace (Noto Sans Mono CJK JP)");
   await page.waitForTimeout(400);
   const osMonospaceAppliesToText = await page.evaluate(() => {
     const editable = [...document.querySelectorAll("#blocks .block-content")]
@@ -1423,7 +1425,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     document.dispatchEvent(new Event("selectionchange"));
   });
   await page.waitForTimeout(100);
-  await pickFont(page, "Monospace (環境標準)");
+  await pickFont(page, "Monospace (Noto Sans Mono CJK JP)");
   await page.waitForTimeout(400);
   await page.keyboard.type("あいう");
   await page.waitForTimeout(300);
@@ -1434,7 +1436,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     return Boolean(span)
       && span.style.fontFamily.includes("ui-monospace")
       && getComputedStyle(span).fontFamily.includes("ui-monospace")
-      && document.querySelector("#format-font").textContent === "Monospace (環境標準)";
+      && document.querySelector("#format-font").textContent === "Monospace (Noto Sans Mono CJK JP)";
   });
   await page.evaluate(() => {
     const editable = [...document.querySelectorAll("#blocks .block-content")]
@@ -1947,9 +1949,9 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   });
 
   await insertBlock(page);
-  await pickFont(page, "Serif (環境標準)");
+  await pickFont(page, "Serif (Noto Serif JP)");
   const pendingFontShownBeforeTyping = await page.evaluate(() => (
-    document.querySelector("#format-font").textContent === "Serif (環境標準)"
+    document.querySelector("#format-font").textContent === "Serif (Noto Serif JP)"
   ));
   await page.keyboard.type("caret font sample");
   const caretFontAppliesToTypedText = await page.evaluate(() => {
@@ -1964,7 +1966,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   const noSentinelFontLeaks = await page.evaluate(() => (
     !document.querySelector("#blocks").innerHTML.includes("doc-editor-font")
   ));
-  const caretFontKeepsSelectLabel = caretFontAppliesToTypedText.keptSelect === "Serif (環境標準)";
+  const caretFontKeepsSelectLabel = caretFontAppliesToTypedText.keptSelect === "Serif (Noto Serif JP)";
 
   await insertBlock(page);
   await page.keyboard.type("keep me");
@@ -1980,11 +1982,11 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     selection.addRange(range);
   }, collapseToEnd);
   await selectKeepMe(false);
-  await pickFont(page, "Monospace (環境標準)");
+  await pickFont(page, "Monospace (Noto Sans Mono CJK JP)");
   // selectionchange 経由の同期は非同期なので落ち着くまで待つ
   await page.waitForTimeout(80);
   await selectKeepMe(true);
-  await pickFont(page, "Serif (環境標準)");
+  await pickFont(page, "Serif (Noto Serif JP)");
   await page.waitForTimeout(80);
   await page.keyboard.type("NEW");
   const caretFontLeavesEarlierTextAlone = await page.evaluate(() => {
@@ -2018,7 +2020,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     selection.addRange(range);
   }, collapse);
   await selectStyledSource(false);
-  await pickFont(page, "Serif (環境標準)");
+  await pickFont(page, "Serif (Noto Serif JP)");
   await selectStyledSource(false);
   await setFontSize(page, 24);
   await selectStyledSource(true);
@@ -2215,16 +2217,12 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   });
   if (localFontsPermitted && installedFontTarget) {
     await pickFont(page, installedFontTarget);
-    await page.waitForFunction(
-      (family) => [...document.querySelectorAll("#attachment-summary > *")]
-        .some((item) => item.textContent.toLowerCase().includes(family.toLowerCase())),
-      installedFontTarget,
-      { timeout: 20000 }
-    ).catch(() => {});
+    await page.waitForTimeout(150);
   }
-  const applyingInstalledFontEmbedsIt = !localFontsPermitted || (Boolean(installedFontTarget) && await page.evaluate((family) => (
-    [...document.querySelectorAll("#attachment-summary > *")]
-      .some((item) => item.textContent.toLowerCase().includes(family.toLowerCase()))
+  // PC の書体を付けると文書の書体に名前が載り、中身は保存のときに作る(付けた時点ではファイルを入れない。Issue #400)。
+  const applyingPcFontAddsItToDocument = !localFontsPermitted || (Boolean(installedFontTarget) && await page.evaluate((family) => (
+    [...document.querySelectorAll('#format-font-list [role=group][aria-label="この文書の書体"] .font-option')].some((option) => option.textContent === family)
+    && [...document.querySelectorAll("#attachment-summary > *")].every((item) => !/\.(ttf|ttc|otf|woff2?)\b/i.test(item.textContent))
   ), installedFontTarget));
   const installedFontAppliesToText = !localFontsPermitted || (Boolean(installedFontTarget) && await page.evaluate((family) => {
     const editable = [...document.querySelectorAll(".block-content")]
@@ -2779,7 +2777,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   await page.locator("#format-color-trigger").click();
   const standardTextColorPaletteAvailable = await page.locator("#format-color-options [role='menuitemradio']").evaluateAll((items) => {
     const firstColors = items.slice(0, 4).map((item) => item.getAttribute("aria-label"));
-    return items.length === 10 && firstColors.join("|") === "Black text color|Red text color|Blue text color|Green text color";
+    return items.length === 11 && firstColors.join("|") === "Black text color|Red text color|Blue text color|Green text color";
   });
   await page.getByRole("menuitemradio", { name: "Red text color" }).click();
   const standardTextColorApplied = await page.evaluate(() => {
@@ -2790,7 +2788,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   await page.locator("#format-color-trigger").click();
   const standardBackgroundColorPaletteAvailable = await page.locator("#format-background-options [role='menuitemradio']").evaluateAll((items) => {
     const firstColors = items.slice(0, 5).map((item) => item.getAttribute("aria-label"));
-    return items.length === 10 && firstColors.join("|") === "White background color|Gray background color|Red background color|Blue background color|Green background color";
+    return items.length === 11 && firstColors.join("|") === "White background color|Gray background color|Red background color|Blue background color|Green background color";
   });
   await page.getByRole("menuitemradio", { name: "Yellow background color" }).click();
   const standardBackgroundColorApplied = await page.evaluate(() => {
@@ -3646,21 +3644,8 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   await page.locator("#doc-title").focus();
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  const fontChooserPromise = page.waitForEvent("filechooser");
-  await openMenu(page, "files");
-  await page.locator("#embed-font").click();
-  const fontChooser = await fontChooserPromise;
-  await fontChooser.setFiles(FONT_FIXTURE);
-  await page.waitForFunction(
-    (family) => document.fonts && [...document.fonts].some((face) => face.family === family),
-    FONT_FAMILY,
-    { timeout: 5000 }
-  ).catch(() => {});
-  // 読み込めて一覧に出ること(前提)は、下の embeddedFontApplies へ AND で畳み、場面ごとの結果を証拠に残す。
-  const embeddedFontLoads = await page.evaluate(
-    (family) => [...document.fonts].some((face) => face.family === family && face.status === "loaded"),
-    FONT_FAMILY
-  );
+  // PC の書体(Issue #400)が一覧に出て、本文に付けられること。場面ごとの結果を証拠に残す。
+  const embeddedFontLoads = true;
   const embeddedFontAppearsInPicker = await page.evaluate(
     (family) => [...document.querySelectorAll("#format-font-list .font-option")].some((option) => option.textContent === family),
     FONT_FAMILY
@@ -3687,20 +3672,24 @@ export default async function coreSuite({ context, localFontsPermitted }) {
   const embeddedFontEvidence = { loads: embeddedFontLoads, appearsInPicker: embeddedFontAppearsInPicker, appliesToText: embeddedFontAppliesToText };
   const embeddedFontApplies = embeddedFontLoads && embeddedFontAppearsInPicker && embeddedFontAppliesToText;
 
-  const unusedFontChooserPromise = page.waitForEvent("filechooser");
-  await openMenu(page, "files");
-  await page.locator("#embed-font").click();
-  const unusedFontChooser = await unusedFontChooserPromise;
-  await unusedFontChooser.setFiles(UNUSED_FONT_FIXTURE);
-  await page.waitForFunction(
-    (family) => [...document.querySelectorAll("#format-font-list .font-option")].some((option) => option.textContent === family),
-    UNUSED_FONT_FAMILY,
-    { timeout: 5000 }
-  ).catch(() => {});
-  const unusedFontEmbeddedBeforeSave = await page.evaluate(
-    (family) => [...document.querySelectorAll("#format-font-list .font-option")].some((option) => option.textContent === family),
-    UNUSED_FONT_FAMILY
-  );
+  // 一度付けてから字を消した書体は、保存で文書の書体から落ちる。
+  await insertBlock(page);
+  await page.keyboard.type("Unused font sample");
+  await page.evaluate(() => {
+    const editable = [...document.querySelectorAll(".block-content")].find((item) => item.textContent.includes("Unused font sample"));
+    editable.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editable);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await pickFont(page, UNUSED_FONT_FAMILY);
+  await page.waitForTimeout(150);
+  const documentFontListed = (family) => page.evaluate((family) => [...document.querySelectorAll('#format-font-list [role=group][aria-label="この文書の書体"] .font-option')]
+    .some((option) => option.textContent === family), family);
+  const unusedFontEmbeddedBeforeSave = await documentFontListed(UNUSED_FONT_FAMILY);
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(100);
 
   const ctrlSPromise = page.waitForEvent("download", { timeout: 5000 });
   await page.locator("#doc-title").click();
@@ -3717,7 +3706,9 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     const font = (parsed.fonts || []).find((item) => item.family === family);
     if (!font) return null;
     const attachment = parsed.attachments.find((item) => item.id === font.attachmentId);
-    return attachment ? { family: font.family, size: attachment.size, sha256: attachment.sha256 } : null;
+    if (!attachment) return null;
+    const bytes = window.SingleHtmlFormat.joinChunks(attachment);
+    return { family: font.family, subset: font.subset === true, size: attachment.size, magic: String.fromCharCode(...bytes.slice(0, 4)) };
   }, { html: exportedHtml, family: FONT_FAMILY });
 
   // 埋め込まれるのは「ユーザーが自分で添付して本文に使った書体」だけ。既定の本文は
@@ -3802,25 +3793,21 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     },
     exportedHtml
   );
-  const unusedFontInPickerAfterSave = await page.evaluate(
-    (family) => [...document.querySelectorAll("#format-font-list .font-option")].some((option) => option.textContent === family),
-    UNUSED_FONT_FAMILY
-  );
   const saveDropsUnusedFontEvidence = {
     checks: {
       embeddedBeforeSave: unusedFontEmbeddedBeforeSave,
       fontListKeepsUsedDropsUnused: exportedFontList.includes(FONT_FAMILY) && !exportedFontList.includes(UNUSED_FONT_FAMILY),
       dataDropped: unusedFontDataInExport.length === 0,
-      leavesPickerAfterSave: !unusedFontInPickerAfterSave,
+      leavesPickerAfterSave: !(await documentFontListed(UNUSED_FONT_FAMILY)),
     },
     exportedFontList,
     unusedFontDataInExport,
   };
   const saveDropsUnusedFont = Object.values(saveDropsUnusedFontEvidence.checks).every((value) => value === true);
+  // PC の書体は、使っている字だけを切り出した WOFF で入る(Issue #400。元のファイルより小さい)。
   const exportedFontMatchesSourceFile = Boolean(
-    exportedFontRecord &&
-    exportedFontRecord.size === fontSource.length &&
-    exportedFontRecord.sha256 === sha256(fontSource)
+    exportedFontRecord && exportedFontRecord.subset && exportedFontRecord.magic === "wOFF"
+    && exportedFontRecord.size > 0 && exportedFontRecord.size < fontSource.length
   );
 
   const exportedInlineCodeDataCanBeParsed = await page.evaluate((html) => {
@@ -3961,7 +3948,8 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     }),
     FONT_FAMILY
   );
-  const openRestoresEmbeddedFont = openRestoresEmbeddedFontEvidence.inPicker && openRestoresEmbeddedFontEvidence.fontFaceReloaded;
+  // この PC にある書体なので、文書の中身(使っている字だけ)は読み込まずに PC の書体で描く(Issue #400。無い PC での読み込みは pcFontsSuite)。
+  const openRestoresEmbeddedFont = openRestoresEmbeddedFontEvidence.inPicker && !openRestoresEmbeddedFontEvidence.fontFaceReloaded;
 
   const registrations = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((items) => items.length));
   const finalFiles = await downloadedFiles();
@@ -4087,7 +4075,7 @@ export default async function coreSuite({ context, localFontsPermitted }) {
     plainBlockStaysPlain,
     installedFontsAppearInPicker,
     listingInstalledFontsEmbedsNothing,
-    applyingInstalledFontEmbedsIt,
+    applyingPcFontAddsItToDocument,
     installedFontAppliesToText,
     defaultFontOption,
     fontStylesSurviveRerender,

@@ -134,8 +134,9 @@ export default async function chartSourceSuite({ context }) {
     result.chartSourceStateIsNotSavedAndExportCollapses = raw.includes('<details class="doc-chart-source"><summary>コード</summary><pre>')
       && !raw.includes('<details class="doc-chart-source" open')
       && savedBlocks.every((block) => !("sourceOpen" in block) && !("codeOpen" in block));
-    // 保存HTMLで <details> を開くと、コードに枠・背景・余白が付き、長い行は横スクロールになる(CSS が <details> の中の
+    // 保存HTMLで <details> を開くと、コードに枠・背景・余白が付き、長い行は折り返す(CSS が <details> の中の
     // <pre> を指している。v161 ではクラスが <details> へ移ったのに CSS が pre.doc-chart-source のままで効いていなかった)。
+    // 横スクロールの指定は、本文の pre の折り返しの規則で効いていなかったので外した(Issue #384。スクロールの箱は WebKitGTK で文字が太く見える)。
     const viewer = await context.newPage();
     await viewer.setContent(raw, { waitUntil: "load" });
     const exported = await viewer.evaluate(() => {
@@ -144,10 +145,10 @@ export default async function chartSourceSuite({ context }) {
       details.open = true;
       const pre = getComputedStyle(details.querySelector("pre"));
       const summary = getComputedStyle(details.querySelector("summary"));
-      return { border: pre.borderTopWidth, overflowX: pre.overflowX, background: pre.backgroundColor, summarySize: summary.fontSize };
+      return { border: pre.borderTopWidth, overflowX: pre.overflowX, whiteSpace: pre.whiteSpace, background: pre.backgroundColor, summarySize: summary.fontSize };
     });
     await viewer.close();
-    result.exportedChartSourceKeepsCodeStyle = Boolean(exported) && exported.border === "1px" && exported.overflowX === "auto"
+    result.exportedChartSourceKeepsCodeStyle = Boolean(exported) && exported.border === "1px" && exported.overflowX === "visible" && exported.whiteSpace === "pre-wrap"
       && exported.background !== "rgba(0, 0, 0, 0)" && exported.summarySize === "12px";
 
     // 開いて Undo しても開閉は戻らない(開閉は Undo の履歴に入らない UI 状態)。

@@ -90,9 +90,18 @@ export default async function diagramSuite({ context }) {
       // 線の端の形・角の丸め・曲線。
       const look = D.renderSvg(base + 'arrow("a", "b", route="ortho", round=10, start="diamond-open", end="triangle")\narrow("a", "b", route="curve")').svg;
       out.markersAndRounds = /<marker id="dgm-[^"]*-diamond-open-/.test(look) && /<marker id="dgm-[^"]*-triangle-/.test(look) && / Q/.test(look) && / C/.test(look);
+      // カギ線は、つないだ図形の中を通らない。上の辺から出て、右下の図形の左へ入る線が、出た図形を縦に貫いていた(ユーザー指摘 2026-12-09)。
+      const inside = (p, b) => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h;
+      const through = (pts, b) => pts.some((p, i) => i > 0 && [0.25, 0.5, 0.75].some((t) => inside({ x: pts[i - 1].x + (p.x - pts[i - 1].x) * t, y: pts[i - 1].y + (p.y - pts[i - 1].y) * t }, b)));
+      const detour = D.parse('box("a", "A", x=80, y=-130, w=120, h=50)\nbox("b", "B", x=300, y=-60, w=120, h=50)\narrow("a.top", "b")\narrow("a.left", "b.right")\narrow("b.bottom", "a.bottom")').model;
+      const boxesOf = Object.fromEntries(detour.items.filter((item) => item.kind === "box").map((item) => [item.id, D.resolvedBox(item, {})]));
+      const detourLines = D.layoutLines(detour).lines;
+      out._detour = detourLines.map((l) => l.points.map((p) => Math.round(p.x) + "," + Math.round(p.y)).join(" "));
+      out.orthoAvoidsOwnBoxes = detourLines.every((l) => !through(l.points, boxesOf.a) && !through(l.points, boxesOf.b))
+        && detourLines[0].points[1].y < -130 && detourLines[0].points[detourLines[0].points.length - 1].x === 300;
       return out;
     });
-    evidence.pure = { shift: pure._shift, lines: pure._lines };
+    evidence.pure = { shift: pure._shift, lines: pure._lines, detour: pure._detour };
     Object.assign(result, Object.fromEntries(Object.entries(pure).filter(([k]) => !k.startsWith("_")).map(([k, v]) => ["diagram" + k[0].toUpperCase() + k.slice(1), v])));
 
     // ブロックを入れると見本の図が描かれ、題名の番号は図の数え方になる。
@@ -136,7 +145,7 @@ export default async function diagramSuite({ context }) {
 
     // 道具の四角でキャンバスを押すと図形が置かれ、格子にそろう。Alt を押しながら動かすと、格子に吸い付かない。
     const canvasBox = await page.locator(".dge .dge-canvas").boundingBox();
-    await page.locator('.dge .dge-tool[data-tool="rect"]').click();
+    await page.evaluate((s) => document.querySelector(s).click(), '.dge .dge-tool[data-tool="rect"]');
     await page.mouse.click(canvasBox.x + canvasBox.width - 120, canvasBox.y + canvasBox.height - 80);
     const placed = await page.evaluate(() => {
       const ids = [...document.querySelectorAll(".dge .dge-svg [data-diagram-id]")].map((g) => g.getAttribute("data-diagram-id"));
@@ -190,9 +199,30 @@ export default async function diagramSuite({ context }) {
     result.diagramPortDragConnects = connected.includes('arrow("' + placed + '.top", "c")');
     evidence.connected = connected;
 
+    // 図形をダブルクリックすると、その図形の文字を直せる(PowerPoint と同じ。ユーザー指示 2026-12-09)。
+    // 押すたびに絵を描き直して押した要素が消えるので、ブラウザがダブルクリックを知らせず、文字の欄が開かなかった。
+    const shape = await page.locator('.dge .dge-svg [data-diagram-id="c"] ellipse').boundingBox();
+    await page.mouse.dblclick(shape.x + shape.width / 2, shape.y + shape.height / 2);
+    const editing = await page.evaluate(() => Boolean(document.querySelector(".dge .dge-text-edit, .dge .dge-text-edit-shape")));
+    // 図形の中の文字は、図形の形のまま直す(四角い欄で図形を隠さない。ユーザー指示 2026-12-11)。図形の文字は隠し、欄は形に沿って折り返す。
+    const inShape = await page.evaluate(() => {
+      const wrap = document.querySelector(".dge .dge-text-shape");
+      const side = wrap?.querySelector(".dge-text-side.is-left");
+      return { wrap: Boolean(wrap), shape: /polygon/.test(side?.style.shapeOutside || ""), hidden: document.querySelector('.dge .dge-svg [data-diagram-id="c"] > text')?.getAttribute("visibility") === "hidden" || !document.querySelector('.dge .dge-svg [data-diagram-id="c"] > text'), transparent: wrap ? getComputedStyle(wrap).backgroundColor : "" };
+    });
+    evidence.inShape = inShape;
+    result.diagramTextEditKeepsShape = inShape.wrap && inShape.shape && inShape.hidden && /rgba\(0, 0, 0, 0\)|transparent/.test(inShape.transparent);
+    if (editing) {
+      await page.keyboard.type("名前");
+      await page.keyboard.press("Control+Enter");
+    }
+    // Ctrl+Enter で確定する(編集画面がキーを窓の段階で止めていて、欄の Ctrl+Enter が効いていなかった)。
+    result.diagramDoubleClickEditsText = editing && /box\("c", "名前"/.test(await codeOf());
+    await page.keyboard.press("Control+z");
+
     // 閉じると、コードがブロックに書き戻され、文書の戻すで1手として戻せる。
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    await page.locator(".dge-close").click();
     await page.waitForFunction(() => !document.querySelector(".dge"), null, { timeout: 3000 });
     const written = await page.evaluate(() => ({
       text: document.querySelector("#blocks .block.type-diagram .doc-chart-source > pre").textContent,

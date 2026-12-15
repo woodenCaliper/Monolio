@@ -4,7 +4,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // パスはどれもリポジトリ直下からの相対で書いてある。どこから起動しても同じ場所を指すよう、
 // 最初に作業ディレクトリをリポジトリ直下へ移す(editor-pwa/ で起動すると
@@ -30,6 +30,13 @@ export const FALLBACK_FONT_SOURCES = [
   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 ];
+// デスクトップ版が同梱するファイルの一覧(JSON の文字列。'"名前"' を含むかで見る)。同梱の一覧は画面から読み取るので、
+// stage-frontend.mjs の中身ではなく、出来上がる一覧を見る。
+export async function stagedAssetList() {
+  const { stagedAssets } = await import(pathToFileURL(resolve("src-tauri/stage-frontend.mjs")).href);
+  return JSON.stringify(await stagedAssets());
+}
+
 export const PORT = Number(process.env.PAGELITH_TEST_PORT || 4174);
 
 // 今の保存形式の版(document-format.js の VERSION)。テストは版の数字を直に書かず、これ(ページの中では
@@ -140,6 +147,21 @@ export async function nextFrames(page, count = 2) {
 
 // これで同じ3つのブロック(見出し1・段落・ToDo)の文書にする。アプリの書き出し(buildPortableHtml)で作った HTML を、ふつうの「開く」で
 // 読ませる: 打って作るのと違い、変更なし・Undo の履歴なしで始まる(新しい文書と同じ)。
+// PC に入っている書体の代わり(Issue #400)。ブラウザの Local Font Access(queryLocalFonts)を偽物に替え、許可も済みにする。
+// fonts: [{ family, path, style? }]。page か context に、ページを開く前に付ける。
+export async function usePcFonts(target, fonts) {
+  const faces = fonts.map((font) => ({ family: font.family, style: font.style || "Regular", base64: readFileSync(font.path).toString("base64") }));
+  await target.addInitScript((faces) => {
+    const bytesOf = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    window.queryLocalFonts = async () => faces.map((face) => ({
+      family: face.family, fullName: face.family + " " + face.style, postscriptName: face.family.replace(/\s/g, "") + "-" + face.style, style: face.style,
+      blob: async () => new Blob([bytesOf(face.base64)]),
+    }));
+    const query = navigator.permissions?.query?.bind(navigator.permissions);
+    if (query) navigator.permissions.query = (descriptor) => descriptor?.name === "local-fonts" ? Promise.resolve({ state: "granted" }) : query(descriptor);
+  }, faces);
+}
+
 export async function seedStarterBlocks(page) {
   const html = await page.evaluate(() => window.SingleHtmlFormat.buildPortableHtml({
     pages: [{
@@ -204,9 +226,21 @@ export async function paneHeadStaysOnTop(page, selector) {
   }, selector);
 }
 
+// 上の帯の中で、ボタンの無い所を押す(右端には提案モードのボタンなどが並ぶので、左の並びと右の並びの間を探す)。
 export async function clickNeutralArea(page) {
-  const box = await page.locator("#menubar").boundingBox();
-  await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
+  const point = await page.evaluate(() => {
+    const bar = document.querySelector("#menubar");
+    const box = bar.getBoundingClientRect();
+    const rects = [...bar.children].filter((item) => item.offsetParent).map((item) => item.getBoundingClientRect()).sort((p, q) => p.left - q.left);
+    let best = { from: box.left, to: box.right, width: -1 };
+    let cursor = box.left;
+    for (const rect of [...rects, { left: box.right, right: box.right }]) {
+      if (rect.left - cursor > best.width) best = { from: cursor, to: rect.left, width: rect.left - cursor };
+      cursor = Math.max(cursor, rect.right);
+    }
+    return { x: (best.from + best.to) / 2, y: box.top + box.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
 }
 
 export async function openMenu(page, name) {

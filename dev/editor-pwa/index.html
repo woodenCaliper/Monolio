@@ -4,7 +4,7 @@
 <html lang="ja" class="doc-pages-ready">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'self' blob:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f6f7f9">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -17,6 +17,7 @@
 <script src="./document-format.js"></script>
 <script src="./document-style.js"></script>
 <link rel="stylesheet" href="./style.css">
+<script src="./font-subset.js"></script>
 <title>Monolio</title>
 </head>
 <body>
@@ -33,6 +34,11 @@
           <div class="menu-panel" id="menu-file-panel" role="menu" aria-labelledby="menu-file-button" hidden>
             <button class="menu-command" id="menu-new-document" type="button" role="menuitem">新しい文書</button>
             <button class="menu-command" id="menu-open-document" type="button" role="menuitem">開く<span class="menu-shortcut">Ctrl+O</span></button>
+            <!-- 最近使ったファイル。デスクトップ版だけで出す(Issue #380)。 -->
+            <div class="menu-sub" id="menu-recent" hidden>
+              <button class="menu-command menu-sub-trigger" id="menu-recent-button" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false">最近使ったファイル<span class="menu-sub-caret" aria-hidden="true">›</span></button>
+              <div class="menu-sub-panel" id="menu-recent-panel" role="menu" aria-labelledby="menu-recent-button" hidden></div>
+            </div>
             <div class="menu-separator" role="separator"></div>
             <button class="menu-command" id="menu-save" type="button" role="menuitem">保存<span class="menu-shortcut">Ctrl+S</span></button>
             <button class="menu-command" id="menu-save-as" type="button" role="menuitem">名前を付けて保存</button>
@@ -72,7 +78,7 @@
                見本の「Ag」はその書体で描く(書体の並びは app.js が fmt.DOCUMENT_FONT_STACKS から入れる)。 -->
             <div class="menu-group-label" id="menu-font-style-label">文書の書体</div>
             <div class="menu-font-styles" role="group" aria-labelledby="menu-font-style-label">
-              <button class="menu-command menu-font-style" id="menu-font-default" type="button" role="menuitemradio" aria-checked="true" data-font-style="default" title="既定の書体(環境標準のゴシック。この文書に保存)"><span class="menu-font-sample">Ag</span><span>標準</span></button>
+              <button class="menu-command menu-font-style" id="menu-font-default" type="button" role="menuitemradio" aria-checked="true" data-font-style="default" title="既定の書体(Noto Sans JP のゴシック。この文書に保存)"><span class="menu-font-sample">Ag</span><span>標準</span></button>
               <button class="menu-command menu-font-style" id="menu-font-serif" type="button" role="menuitemradio" aria-checked="false" data-font-style="serif" title="明朝(Serif。この文書に保存)"><span class="menu-font-sample">Ag</span><span>明朝</span></button>
               <button class="menu-command menu-font-style" id="menu-font-mono" type="button" role="menuitemradio" aria-checked="false" data-font-style="mono" title="等幅(Mono。この文書に保存)"><span class="menu-font-sample">Ag</span><span>等幅</span></button>
             </div>
@@ -87,7 +93,7 @@
           <button class="menu-button" id="menu-files-button" type="button" aria-haspopup="menu" aria-expanded="false">添付</button>
           <div class="menu-panel" id="menu-files-panel" role="menu" aria-labelledby="menu-files-button" hidden>
             <button class="menu-command" id="attach-files" type="button" role="menuitem">ファイルを添付</button>
-            <button class="menu-command" id="embed-font" type="button" role="menuitem">フォントを埋め込む</button>
+            <button class="menu-command" id="menu-font-embedding" type="button" role="menuitem" title="PC の書体を使った文字を、保存ファイルにどう入れるか(使っている字だけ・丸ごと)">書体の埋め込み…</button>
             <div class="menu-separator" role="separator"></div>
             <div class="menu-list" id="attachment-summary"></div>
           </div>
@@ -118,6 +124,10 @@
           <button class="size-step" id="format-size-increment" type="button" title="文字を大きく (Ctrl+Shift+.)" aria-label="文字を大きく"><i data-ui-icon="plus"></i></button>
           <div class="size-popover" id="format-size-menu" role="listbox" aria-label="文字の大きさの一覧" hidden></div>
         </div>
+        <div class="weight-field" id="format-weight-field">
+          <button class="format-select weight-trigger" id="format-weight" type="button" title="文字の太さ" aria-label="文字の太さ" aria-haspopup="listbox" aria-expanded="false" aria-controls="format-weight-menu"><span class="weight-value">W4</span></button>
+          <div class="weight-popover" id="format-weight-menu" role="listbox" aria-label="文字の太さの一覧" hidden></div>
+        </div>
         <button class="format-button" id="format-bold" title="太字 (Ctrl+B)" aria-label="太字"><i data-ui-icon="format-bold"></i></button>
         <button class="format-button" id="format-italic" title="斜体 (Ctrl+I)" aria-label="斜体"><i data-ui-icon="format-italic"></i></button>
         <button class="format-button" id="format-underline" title="下線 (Ctrl+U)" aria-label="下線"><i data-ui-icon="format-underlined"></i></button>
@@ -125,6 +135,7 @@
         <button class="format-button" id="format-link" type="button" title="リンク" aria-label="リンク" aria-haspopup="dialog" aria-expanded="false"><i data-ui-icon="link"></i></button>
         <button class="format-button" id="format-math" title="数式 (Ctrl+Shift+E)" aria-label="数式を入れる"><i data-ui-icon="sqrt"></i></button>
         <button class="format-button" id="format-reset" title="書式を消す" aria-label="書式を消す"><i data-ui-icon="format-clear"></i></button>
+        <button class="format-button" id="format-comment" type="button" title="コメント (Ctrl+Shift+M)" aria-label="コメントを付ける"><i data-ui-icon="comment"></i></button>
         <!-- 文字の色と背景の色(2026-10-30。JIRA の色の選び方と同じ形: ボタン1つで、2つを選べる画面が開く。ユーザー指示)。
            画面の中で混乱しないよう、文字の色は色の四角、背景の色は「A」の見本で見せる。ボタンの「A」も、下の線が文字の色・後ろが背景の色。 -->
         <div class="color-picker" id="format-color-picker">
@@ -134,14 +145,14 @@
           </button>
           <div class="color-popover" id="format-color-menu" role="menu" aria-label="文字の色・背景の色" hidden>
             <div class="color-popover-title" aria-hidden="true">文字の色</div>
-            <div class="color-options" id="format-color-options"></div>
+            <div class="color-options is-text" id="format-color-options"></div>
             <label class="color-swatch custom-color-swatch" title="ほかの文字の色">
               <span class="custom-color-chip" id="format-color-custom-chip" aria-hidden="true">+</span>
               <span class="sr-only">ほかの文字の色</span>
               <input id="format-color" type="color" value="#202124" aria-label="ほかの文字の色">
             </label>
             <div class="color-popover-title" aria-hidden="true">背景の色</div>
-            <div class="color-options" id="format-background-options"></div>
+            <div class="color-options is-background" id="format-background-options"></div>
             <label class="color-swatch custom-color-swatch custom-background-swatch" title="ほかの背景の色">
               <span class="custom-color-chip" id="format-background-custom-chip" aria-hidden="true">+</span>
               <span class="sr-only">ほかの背景の色</span>
@@ -150,13 +161,12 @@
             <button class="color-clear" id="format-background-clear" type="button" role="menuitem"><i data-ui-icon="format-clear"></i><span>背景の色を消す</span></button>
           </div>
         </div>
-        <button class="toolbar-command" id="attach-files-toolbar" type="button" title="ファイルを添付" aria-label="ファイルを添付"><i data-ui-icon="plus"></i> 添付</button>
+        <button class="format-button" id="attach-files-toolbar" type="button" title="ファイルを添付" aria-label="ファイルを添付"><i data-ui-icon="attach"></i></button>
         <!-- 表の操作はフローティングだと本文へ覆いかぶさって文字が隠れるため、上部のツールバーに出す。 -->
         <input class="hidden" id="open-input" type="file" accept=".html,text/html">
         <input class="hidden" id="attach-input" type="file" multiple>
         <input class="hidden" id="markdown-input" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple>
         <input class="hidden" id="cover-input" type="file" accept="image/*">
-        <input class="hidden" id="font-input" type="file" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" multiple>
       </div>
       <!-- 文書内検索・置換は、本文の流れを押し下げないよう、ツールバー直下の右端に控えめに浮かべる(Notion / Google ドキュメントの検索バーと同じ位置取り)。 -->
       <div class="search-bar" id="search-bar" role="search" aria-label="検索と置換" hidden>
@@ -246,6 +256,16 @@
   <div class="count-note">改行は数えません。表は見えている値、図・数式のコードは数えません。</div>
 </div>
 <!-- ショートカットの一覧(Help メニュー)。app.js の openShortcutPopover が出す。効くキーを変えたら、ここも直す。 -->
+<!-- PC の書体を使った文字を、保存ファイルにどう入れるか(Issue #400)。文書ごとの設定。 -->
+<div class="popover font-embed-popover" id="font-embed-popover" role="dialog" aria-label="書体の埋め込み" hidden>
+  <div class="font-embed-head">書体の埋め込み</div>
+  <p class="font-embed-note">PC の書体を使った文字を、保存ファイルにどう入れるかを選びます(この文書の設定)。標準の書体(Noto など)は、いつも使っている字だけを入れます。</p>
+  <ul class="font-embed-list" id="font-embed-list"></ul>
+  <label class="font-embed-choice"><input type="radio" name="font-embed" value="subset"><span>使っている字だけ(既定)<small>ファイルが軽い。開いた PC にその書体が無いと、新しく書いた字は別の書体になる</small></span></label>
+  <label class="font-embed-choice"><input type="radio" name="font-embed" value="full"><span>書体を丸ごと<small id="font-embed-total"></small></span></label>
+  <p class="font-embed-note">PC の書体を入れたファイルを人に渡すときは、その書体のライセンス(配ってよいか)を確かめてください。迷ったら標準の書体(Noto。自由に配れます)を使ってください。書体が埋め込みを禁止しているときは入れません。</p>
+  <div class="font-embed-actions"><button type="button" id="font-embed-close">閉じる</button></div>
+</div>
 <div class="popover shortcut-popover" id="shortcut-popover" role="dialog" aria-label="ショートカットの一覧" hidden>
   <div class="shortcut-head">ショートカットの一覧</div>
   <div class="shortcut-columns">
@@ -288,6 +308,7 @@
         <dt><kbd>1.</kbd></dt><dd>番号付き</dd>
         <dt><kbd>[]</kbd></dt><dd>チェックボックス</dd>
         <dt><kbd>&gt;</kbd></dt><dd>引用</dd>
+        <dt><kbd>&gt;&gt;</kbd></dt><dd>トグル</dd>
         <dt><kbd>```</kbd></dt><dd>コード(スペースなし)</dd>
         <dt><kbd>---</kbd></dt><dd>区切り線(スペースなし)</dd>
       </dl>
@@ -305,7 +326,7 @@
   <div class="license-summary">
     Monolio は自由ソフトウェアです。GNU General Public License v3.0 またはそれ以降(GPL-3.0-or-later)で提供します。<br>
     Copyright (C) woodenCaliper。無保証です(全文の第15〜17条)。<br>
-    Monolio で作った文書の中身には、このライセンスは及びません。<br>
+    Monolio で作った文書の中身には、このライセンスは及びません。保存した HTML に入る Monolio のスクリプト・スタイルは MIT-0(条件なし)で、自由に配れます。<br>
     ソースコード(各版に対応するもの)と案内: https://github.com/woodenCaliper/Monolio
   </div>
   <div class="license-tabs" role="tablist" aria-label="表示する文書">
@@ -384,6 +405,8 @@
 <script src="./document-check.js"></script>
 <script src="./foreign-paste.js"></script>
 <script src="./suggest-diff.js"></script>
+<script src="./comments.js"></script>
+<script src="./suggest-mode.js"></script>
 <script src="./markdown.js"></script>
 <script src="./draft-store.js"></script>
 <script src="./page-graph.js"></script>
@@ -391,6 +414,7 @@
 <script src="./mesh-viewer.js"></script>
 <script src="./diagram.js"></script>
 <script src="./diagram-editor.js"></script>
+<script src="./diagram-drawio.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

@@ -46,7 +46,7 @@ export default async function versionSuite({ context }) {
       && page.meta === "Monolio " + appVersion && page.note.includes("SingleHtmlTechnicalDocument " + page.formatVersion)
       && page.note.includes("Monolio " + appVersion) && page.appVersion === appVersion;
     // 形式の版は 2.0(保存形式 2.0 の作り直し。2.0 を入れたアプリを公開した後は、ここが互換を守る起点)。開き直しても同じで、generator は文書に入らない(読み込みでは使わない)
-    result.formatVersionIs20 = page.formatVersion === "2.1" && page.reopened === "2.1" && !page.hasGeneratorInDoc;
+    result.formatVersionIs20 = page.formatVersion === "2.8" && page.reopened === "2.8" && !page.hasGeneratorInDoc;
     result.versionEvidence = JSON.stringify({ appVersion, build, badge: page.badge, format: page.formatVersion });
     return result;
   } finally {

@@ -118,7 +118,7 @@ export default async function treeCoreSuite({ context }) {
 
     // ページの本文(木)の並び .blocks を直に回すのは、決めた関数だけ(docs/render-unify-design.md §6.8 の 1)。木の page.blocks は一番上の段だけなので、直に回すと子(入れ子・トグル・段組みの中)を静かに見落とす。
     const ALLOWED = new Set([
-      "app.js:withSuggestionGhosts", "app.js:fileContentOf", "app.js:applyExternalChange", "app.js:externalContentChanges", "app.js:replaceDocument",
+      "app.js:withSuggestionGhosts", "app.js:fileContentOf", "app.js:suggestModeContentPages", "app.js:applyExternalChange", "app.js:externalContentChanges", "app.js:replaceDocument",
       "app.js:restoreFromTrash", "app.js:snapshotDocument", "app.js:pageFromSnapshot", "app.js:reusableObjects", "app.js:sameSnapshot",
       "app.js:unitRenderKey", "app.js:unitObjects", "app.js:renderBlockRows", "app.js:blocksPlainText", "app.js:writeBlockClipboard",
       "app.js:blocksFromNotionClipboard", "app.js:pasteBlocks", "app.js:incorporateExternalDocument", "app.js:onBlockClipboardCopy",

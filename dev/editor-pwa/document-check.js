@@ -152,7 +152,7 @@ window.DocumentCheck = (() => {
             }
           }
 
-          if (block.attachmentId && !attachmentIds.has(block.attachmentId)) {
+          if (fmt.blockAttachmentIds(block).some((id) => !attachmentIds.has(id))) {
             add("attachment", "添付のファイルが文書にありません", "このブロックが指す添付が見つかりません。ファイルを添付し直すか、ブロックを消してください");
           }
 

@@ -2,7 +2,7 @@
 # パッケージ名と実行ファイルの名前も Monolio(v222。ユーザー指示で揃えた。旧名は pagelith(v171〜v221)、その前は doc-editor-desktop)。
 # 実行ファイルは下の [[bin]] で Monolio.exe にする。bundle identifier(tauri.conf.json の com.doceditor.desktop)は据え置き(変えると別アプリとして入るため)。
 name = "monolio"
-version = "1.1.0"
+version = "1.2.0"
 description = "Monolio: single HTML technical document editor"
 license = "GPL-3.0-or-later"
 edition = "2021"
@@ -27,6 +27,9 @@ tauri-plugin-single-instance = { version = "~2.4", features = ["deep-link"] }
 # monolio://open?file=<file: の場所> を読み解く(tauri がすでに使っている版)。serde_json は tauri.conf.json の plugins を読むのに要る。
 url = "2"
 serde_json = "1"
+# PC に入っている書体の一覧と書体のファイルを読む(Issue #400)。ブラウザの Local Font Access は Linux の WebKitGTK に無いので、
+# デスクトップ版の内側で OS の書体を読む。MIT。
+fontdb = "0.24"
 
 # リンクを OS の「URL を開く」(ShellExecuteW)で開く(v270。Issue #67。explorer.exe へ渡すとカンマで区切られ、ローカルのファイルが動いた)。
 # 0.59 は tauri がすでに使っている版(Cargo.lock にある)なので、新しく取りに行かない。

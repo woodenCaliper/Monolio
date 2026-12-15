@@ -235,7 +235,7 @@ export default async function calloutColorSuite({ context }) {
       redBgSwatch: getComputedStyle(document.querySelector('#block-menu .menu-item[data-action="color-red_background"] .menu-icon')).backgroundColor,
       focused: document.activeElement?.classList.contains("block-menu-search"),
     }));
-    const names = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+    const names = ["gray", "brown", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "red"];
     result.colorMenuInBlockMenu = mainActions.includes("color") && mainSections.length === 2 && !mainActions.some((action) => action.startsWith("color-"));
     result.colorMenuListsNotionPalette = JSON.stringify(colorMenu.sections) === JSON.stringify(["文字の色", "背景の色"])
       && JSON.stringify(colorMenu.actions) === JSON.stringify(["color-default", ...names.map((name) => "color-" + name), "color-default_background", ...names.map((name) => "color-" + name + "_background")])
@@ -350,8 +350,8 @@ export default async function calloutColorSuite({ context }) {
       text: [...document.querySelectorAll("#format-color-options .color-swatch")].map((node) => node.dataset.color),
       background: [...document.querySelectorAll("#format-background-options .color-swatch")].map((node) => node.dataset.color),
     }));
-    result.inlinePaletteUnchanged = JSON.stringify(inlineSwatches.text) === JSON.stringify(["#202124", "#c13f2f", "#0b6bcb", "#16835f", "#6b7078", "#8b5e3c", "#c45f16", "#9a6a00", "#7651a8", "#b34778"])
-      && JSON.stringify(inlineSwatches.background) === JSON.stringify(["#ffffff", "#eef0f2", "#fde8e5", "#dfeefd", "#ddf3e8", "#f2e9e1", "#feecd8", "#fff1a8", "#eee6f7", "#f8e2eb"]);
+    result.inlinePaletteUnchanged = JSON.stringify(inlineSwatches.text) === JSON.stringify(["#202124", "#c13f2f", "#0b6bcb", "#16835f", "#0f6e56", "#6b7078", "#8b5e3c", "#c45f16", "#9a6a00", "#7651a8", "#b34778"])
+      && JSON.stringify(inlineSwatches.background) === JSON.stringify(["#ffffff", "#eef0f2", "#fde8e5", "#dfeefd", "#ddf3e8", "#e1f5ee", "#f2e9e1", "#feecd8", "#fff1a8", "#eee6f7", "#f8e2eb"]);
     result.inlinePaletteEvidence = JSON.stringify(inlineSwatches);
 
     const parityBlocks = [
@@ -487,7 +487,7 @@ export default async function calloutColorSuite({ context }) {
         n4: { type: "bulleted_list", properties: { title: [["中の箇条書き"]] } },
         n5: { type: "callout", properties: { title: [["古い形の呼び出し"]] }, format: { page_icon: "https://example.com/icon.png" } },
         n6: { type: "sub_header", properties: { title: [["青い背景の見出し"]] }, format: { block_color: "blue_background" } },
-        n7: { type: "text", properties: { title: [["知らない色"]] }, format: { block_color: "teal" } },
+        n7: { type: "text", properties: { title: [["知らない色"]] }, format: { block_color: "cyan" } },
       }, ["n1", "n5", "n6", "n7"]),
     });
     const notion2 = (await saveAndParse("color-notion2-saved.html")).parsed.pages[0].blocks;

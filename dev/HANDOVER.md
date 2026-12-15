@@ -235,6 +235,15 @@ console.log('対応表', rows.length, '行 | 問題行:', bad);
 | §4.83 | 使う人と開発する人でフォルダを分けた(いちばん上 = 使う人、`dev/` = 開発する人。v347) | [platform.md](./docs/handover/platform.md) |
 | §4.84 | デスクトップ版の窓へのドロップは Tauri の知らせで受ける(v356。Issue #347) | [platform.md](./docs/handover/platform.md) |
 | §4.85 | タブは外枠(tabs.html)が文書ごとに iframe で開く(v357。Issue #356) | [platform.md](./docs/handover/platform.md) |
+| §4.86 | draw.io でコピーしたものを作図に貼る・作図の画像(クリップボードの形・paste を待つ Ctrl+V・変換の決まり・添付の数え方は blockAttachmentIds の1か所・添付の一覧では閉じたまとまり。v367。Issue #372) | [features.md](./docs/handover/features.md) |
+| §4.87 | コメント(comments.js。居場所は本文の印・Undo の1手・畳む・外の書き足しの取り込み。v368。Issue #185) | [features.md](./docs/handover/features.md) |
+| §4.88 | 提案モード(suggest-mode.js。基準と比べて差分を提案に・基準を書き換えと見ないもの・Undo の段。v369) | [features.md](./docs/handover/features.md) |
+| §4.89 | 画像を図として編集する(蛍光ペン・ペンは図形・切り抜きは割合・ぼかしは画像の写し・焼き込みは画像の枠の中だけ PNG に・回した図形の大きさは回す前の向きで。v424) | [features.md](./docs/handover/features.md) |
+| §4.90 | WebKitGTK で文字が太く見える(透明な層ができる3つの道と決まり: sticky・fixed は z-index を正に・スクロールする箱の中の文字の下に不透明な背景・本文の箱で位置の指定と切り抜きを重ねない)・クラウドで Linux のデスクトップ版を作って測る(v371。Issue #384) | [platform.md](./docs/handover/platform.md) |
+| §4.91 | 最近使ったファイルの一覧は Rust の側が持ち、一覧にある場所しか開かない(上書きの許しと同じ入口で入れる。確かめ用の exe も同じ一覧を使う)(v429。Issue #380) | [platform.md](./docs/handover/platform.md) |
+| §4.92 | 標準の書体(Noto など)は同梱し、保存 HTML には使っている字・太さだけを切り出して入れる(hb-subset。数式は MathML が置き換える斜体の字も入れる。最初の描画は本文の書体が届いてから。'wasm-unsafe-eval')(v431。Issue #387) | [rendering.md](./docs/handover/rendering.md) |
+| §4.93 | 標準のほかの書体は PC の書体(デスクトップ版は Rust の fontdb)。保存では使っている字だけを入れ、PC にあれば PC の書体で描く。無い PC では保存されていた字で描いて注意。丸ごとは文書ごとの設定(v432。Issue #400) | [rendering.md](./docs/handover/rendering.md) |
+| §4.94 | 文字の太さ(W1〜W9)は、選んだ字を太さの span で包む(execCommand を使わない)。太字とは重ねず、内側の指定が勝つ。太さのある字の太字ボタンは太さで付け外し(v433) | [rendering.md](./docs/handover/rendering.md) |
 
 ---
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) woodenCaliper
-import { FONT_FAMILY, FONT_FIXTURE, PORT, insertBlock, openMenu, seedStarterBlocks } from "../lib.mjs";
+import { FONT_FAMILY, FONT_FIXTURE, PORT, insertBlock, openMenu, seedStarterBlocks, usePcFonts } from "../lib.mjs";
 
 // ---- フォント選択の独自メニュー(v180。Issue #4) ----
 export default async function fontPickerSuite({ context }) {
@@ -8,6 +8,7 @@ export default async function fontPickerSuite({ context }) {
   fresh.on("dialog", (dialog) => dialog.accept());
   const result = {};
   try {
+    await usePcFonts(fresh, [{ family: FONT_FAMILY, path: FONT_FIXTURE }]);
     await fresh.goto(`http://127.0.0.1:${PORT}/`);
     await fresh.waitForSelector("#blocks .block-content");
     await seedStarterBlocks(fresh);
@@ -48,7 +49,7 @@ export default async function fontPickerSuite({ context }) {
     await fresh.waitForTimeout(100);
 
     result.fontNamesShownInOwnFont = await fresh.evaluate(() => {
-      const option = [...document.querySelectorAll("#format-font-list .font-option")].find((node) => node.textContent === "Monospace (環境標準)");
+      const option = [...document.querySelectorAll("#format-font-list .font-option")].find((node) => node.textContent === "Monospace (Noto Sans Mono CJK JP)");
       return Boolean(option && getComputedStyle(option.querySelector(".font-option-name")).fontFamily.includes("monospace"));
     });
 
@@ -68,12 +69,12 @@ export default async function fontPickerSuite({ context }) {
     }, [trigger, menu]);
     const fontAlign = await alignment("#format-font", "#format-font-menu");
     result.fontMenuScrollEvidence = { scrollBefore, scrollAfterOpen };
-    await fresh.locator("#format-font-list .font-option").filter({ has: fresh.getByText("Serif (環境標準)", { exact: true }) }).click();
+    await fresh.locator("#format-font-list .font-option").filter({ has: fresh.getByText("Serif (Noto Serif JP)", { exact: true }) }).click();
     await fresh.waitForTimeout(150);
     const afterMouse = await selectionState();
     result.mousePickAppliesFont = (await familyOf("bravo")).includes("serif");
     result.mousePickKeepsSelection = afterMouse.text === "bravo" && afterMouse.inBody && !(await menuOpen());
-    result.triggerShowsChosenFont = (await fresh.locator("#format-font").textContent()) === "Serif (環境標準)";
+    result.triggerShowsChosenFont = (await fresh.locator("#format-font").textContent()) === "Serif (Noto Serif JP)";
     await fresh.locator("#format-size").click();
     await fresh.waitForTimeout(150);
     const sizeAlign = await alignment("#format-size", "#format-size-menu");
@@ -87,8 +88,8 @@ export default async function fontPickerSuite({ context }) {
     await fresh.keyboard.type("mono");
     await fresh.waitForTimeout(100);
     const filtered = await optionNames();
-    result.fontSearchFilters = filtered.includes("Monospace (環境標準)")
-      && !filtered.includes("Serif (環境標準)") && !filtered.includes("Sans-serif (環境標準)");
+    result.fontSearchFilters = filtered.includes("Monospace (Noto Sans Mono CJK JP)")
+      && !filtered.includes("Serif (Noto Serif JP)") && !filtered.includes("Sans-serif (Noto Sans JP)");
     await fresh.keyboard.press("Enter");
     await fresh.waitForTimeout(150);
     const afterEnter = await selectionState();
@@ -122,7 +123,7 @@ export default async function fontPickerSuite({ context }) {
     const movedTo = await fresh.evaluate(() => document.querySelector("#format-font-list .font-option.is-active")?.textContent);
     await fresh.keyboard.press("Enter");
     await fresh.waitForTimeout(150);
-    result.arrowKeysMoveAndEnterApplies = keyboardOpen.active === "Sans-serif (環境標準)" && movedTo === "Monospace (環境標準)"
+    result.arrowKeysMoveAndEnterApplies = keyboardOpen.active === "Sans-serif (Noto Sans JP)" && movedTo === "Monospace (Noto Sans Mono CJK JP)"
       && (await familyOf("delta")).includes("monospace");
     result.keyboardEvidence = { keyboardOpen, movedTo };
 
@@ -137,28 +138,25 @@ export default async function fontPickerSuite({ context }) {
     result.outsideClickCloses = !(await menuOpen())
       && (await fresh.locator("#format-font").getAttribute("aria-expanded")) === "false";
 
-    const chooser = fresh.waitForEvent("filechooser");
-    await openMenu(fresh, "files");
-    await fresh.locator("#embed-font").click();
-    await (await chooser).setFiles(FONT_FIXTURE);
-    await fresh.waitForFunction((family) => [...document.querySelectorAll("#format-font-list .font-option")].some((node) => node.textContent === family), FONT_FAMILY, { timeout: 5000 }).catch(() => {});
-    await fresh.keyboard.press("Escape");
+    // PC の書体は「PC のフォント」に並び、使うと「この文書の書体」へ移る(Issue #400)。
+    const inGroup = (label) => fresh.evaluate(([label, family]) => {
+      const group = [...document.querySelectorAll("#format-font-list [role=group]")].find((node) => node.getAttribute("aria-label") === label);
+      return Boolean(group && [...group.querySelectorAll(".font-option")].some((node) => node.textContent === family));
+    }, [label, FONT_FAMILY]);
     await selectWord("alpha");
     await fresh.locator("#format-font").click();
-    const embeddedRow = fresh.locator("#format-font-list .font-option").filter({ has: fresh.getByText(FONT_FAMILY, { exact: true }) });
-    result.embeddedFontGrouped = await fresh.evaluate((family) => {
-      const group = [...document.querySelectorAll("#format-font-list [role=group]")].find((node) => node.getAttribute("aria-label") === "文書に埋め込み済み");
-      return Boolean(group && [...group.querySelectorAll(".font-option")].some((node) => node.textContent === family && node.querySelector(".font-option-remove")));
-    }, FONT_FAMILY);
-    await embeddedRow.click();
+    result.pcFontListed = await inGroup("PC のフォント") && !(await inGroup("この文書の書体"));
+    await fresh.locator("#format-font-list .font-option").filter({ has: fresh.getByText(FONT_FAMILY, { exact: true }) }).first().click();
     await fresh.waitForTimeout(150);
     result.menuEmbeddedFontApplies = (await familyOf("alpha")).includes(FONT_FAMILY);
     await fresh.locator("#format-font").click();
+    const embeddedRow = fresh.locator('#format-font-list [role=group][aria-label="この文書の書体"] .font-option').filter({ has: fresh.getByText(FONT_FAMILY, { exact: true }) });
+    result.embeddedFontGrouped = await inGroup("この文書の書体") && !(await inGroup("PC のフォント"))
+      && (await embeddedRow.locator(".font-option-remove").count()) === 1;
     await embeddedRow.locator(".font-option-remove").click();
     await fresh.waitForTimeout(200);
-    result.removeFromMenuDeletesFont = !(await optionNames()).includes(FONT_FAMILY)
-      && !(await familyOf("alpha")).includes(FONT_FAMILY)
-      && await fresh.evaluate((family) => ![...document.fonts].some((face) => face.family === family), FONT_FAMILY);
+    result.removeFromMenuDeletesFont = !(await inGroup("この文書の書体"))
+      && !(await familyOf("alpha")).includes(FONT_FAMILY);
   } finally {
     await fresh.close();
   }

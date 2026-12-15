@@ -19,6 +19,13 @@
   --shadow: 0 12px 36px var(--doc-shadow);
 }
 * { box-sizing: border-box; }
+/* スクロールする箱の中の文字の下に、不透明な背景を置く(Issue #384。HANDOVER §4.90)。理由と決まりは document-style.js の fillScrolled
+   (保存HTMLにもある箱はそちら)。ここはエディタだけの箱。スクロールする箱を足したらここにも足す(textPaintLayerSuite が漏れを見る)。
+   箱の直下の子(メニューの項目など)の背景は transparent・none にせず inherit にする(明示の透明はこの規則に勝ち、文字の下が透明に戻る)。 */
+:where(.menu-panel, .font-list, .size-popover, .code-lang-list, .shortcut-columns, .page-graph-canvas, .license-text, .chart-pane, .suggest-pane,
+  .guide-body pre, .guide-body table, .db-page-options, .table-filter-list, .dge-code-problems, .dge-pane) { background-color: inherit; }
+:where(.menu-panel, .font-list, .size-popover, .code-lang-list, .shortcut-columns, .page-graph-canvas, .license-text, .chart-pane, .suggest-pane,
+  .guide-body pre, .guide-body table, .db-page-options, .table-filter-list, .dge-code-problems, .dge-pane) > :where(*) { background-color: inherit; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -107,7 +114,7 @@ button:disabled:where(:not(.doc-page-nav)) { opacity: .65; cursor: wait; }
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
-  background: transparent;
+  background: inherit;
   color: var(--muted);
   font: inherit;
   font-size: 13px;
@@ -173,10 +180,21 @@ button:disabled:where(:not(.doc-page-nav)) { opacity: .65; cursor: wait; }
   gap: 16px;
   width: 100%;
   border-color: transparent;
-  background: transparent;
+  background: inherit;
   text-align: left;
 }
 .menu-shortcut { color: var(--muted); font-size: 12px; }
+.menu-sub[hidden], .menu-sub-panel[hidden] { display: none; }
+.menu-sub-trigger[aria-expanded="true"] { background: var(--soft); }
+.menu-sub-caret { color: var(--muted); font-size: 16px; line-height: 1; }
+/* メニューの欄はスクロールする箱なので、右に出す一覧は画面に固定して置く(箱の中に置くと切れる)。 */
+.menu-sub-panel { position: fixed; z-index: 31; display: grid; gap: 2px; min-width: 260px; max-width: min(420px, calc(100vw - 16px)); max-height: min(60vh, 420px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); padding: 6px; }
+/* 長い場所はメニューを横に広げず、末尾を「…」で切る(全部はマウスを載せると出る)。 */
+.menu-recent-item { display: grid; justify-content: stretch; gap: 0; }
+.menu-recent-name, .menu-recent-folder { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.menu-recent-folder { color: var(--muted); font-size: 11px; }
+.menu-recent-empty:disabled { color: var(--muted); opacity: 1; cursor: default; }
+.menu-recent-item.is-missing .menu-recent-name { color: var(--muted); }
 .menu-check::after { content: "✓"; width: 1em; color: var(--accent); font-weight: 700; visibility: hidden; }
 .menu-check[aria-checked="true"]::after { visibility: visible; }
 .menu-separator {
@@ -208,7 +226,7 @@ button:disabled:where(:not(.doc-page-nav)) { opacity: .65; cursor: wait; }
 /* 書体・大きさ・文字色・背景色の一覧が開いている間は、帯ごと横の欄(提案の欄 25 など)より上に出す(Issue #243)。一覧は帯の中に
    あるので、帯の重なり(5)に縛られて欄の下に隠れていた。一覧を帯の外へ出すと、押したときに文字の選択が外れるおそれがあるので、帯の
    重なりの方を上げる。帯そのものは欄と重ならない(欄は帯の下端から始まる。app.js の placeSuggestPane)。 */
-.toolbar:has(.font-popover:not([hidden]), .size-popover:not([hidden]), .color-popover:not([hidden])) { z-index: 26; }
+.toolbar:has(.font-popover:not([hidden]), .size-popover:not([hidden]), .weight-popover:not([hidden]), .color-popover:not([hidden])) { z-index: 26; }
 .toolbar-group {
   display: flex;
   align-items: center;
@@ -262,6 +280,8 @@ button:disabled:where(:not(.doc-page-nav)) { opacity: .65; cursor: wait; }
   max-height: min(420px, calc(100vh - 80px));
   border: 1px solid var(--line);
   border-radius: 8px;
+  /* 中身を丸い角で切り抜く。背景を引き継いで不透明になった一覧が、下の角を四角く塗らないように(Issue #384)。 */
+  overflow: hidden;
   background: var(--surface);
   box-shadow: 0 12px 28px rgba(15, 23, 42, .16);
 }
@@ -351,12 +371,39 @@ button:disabled:where(:not(.doc-page-nav)) { opacity: .65; cursor: wait; }
   width: 100%;
   padding: 5px 18px;
   border: 0;
-  background: transparent;
+  background: inherit;
   color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
+.weight-field { position: relative; display: inline-flex; }
+.weight-trigger { position: relative; width: 52px; padding: 4px 22px 4px 8px; font: inherit; font-size: 13px; text-align: left; }
+.weight-trigger::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%236b7078' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / 12px 12px;
+}
+.weight-popover {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 26;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .16);
+}
+.weight-option { display: flex; gap: 12px; align-items: center; padding: 5px 10px; border-radius: 6px; color: var(--ink); font-size: 14px; cursor: pointer; }
+.weight-option:hover { background: var(--soft); }
+.weight-option[aria-selected="true"] { background: var(--accent-soft); }
 .size-option:hover { background: var(--soft); }
 .size-option[aria-selected="true"] { background: var(--accent-soft); }
 .format-button {
@@ -380,16 +427,12 @@ button:disabled:where(:not(.doc-page-nav)) { opacity: .65; cursor: wait; }
 #format-color-trigger #format-background-indicator.is-mixed {
   background-image: repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 4px);
 }
-.toolbar-command {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 4px 9px;
-}
 .color-picker { position: relative; }
 .color-tool {
   position: relative;
+  /* 置き場所(本文のツールバー・作図の右の設定)の文字の大きさを受け継がず、どこでも同じ見た目にする(Issue #368) */
+  font-size: 15px;
+  line-height: 1.55;
   display: grid;
   place-items: center;
   width: 32px;
@@ -424,7 +467,7 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
 .menu-icon.with-text .icon-text { font-size: 11px; }
 .menu-check .ui-icon { width: 16px; height: 16px; }
 .size-step .ui-icon { width: 14px; height: 14px; }
-.toolbar-command .ui-icon, .chart-pane-add .ui-icon { width: 14px; height: 14px; }
+.chart-pane-add .ui-icon { width: 14px; height: 14px; }
 .chart-pane-add { display: inline-flex; align-items: center; gap: 4px; }
 .chart-pane-remove .ui-icon { width: 14px; height: 14px; }
 .chart-pane-pick .ui-icon { width: 15px; height: 15px; }
@@ -452,9 +495,9 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
   left: 0;
   z-index: 26;
   display: grid;
-  /* ふつうは 11 個(10 色 + ほかの色)を横1列。狭い画面(320px など)では画面に収まるよう折り返す */
+  /* ふつうは 12 個(11 色 + ほかの色)を横1列。狭い画面(320px など)では画面に収まるよう折り返す */
   grid-template-columns: repeat(auto-fill, 24px);
-  width: min(340px, calc(100vw - 24px));
+  width: min(372px, calc(100vw - 24px));
   gap: 5px;
   padding: 10px 12px 12px;
   border: 1px solid var(--line);
@@ -490,7 +533,7 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
 }
 .color-swatch:hover { box-shadow: 0 0 0 2px var(--accent-soft); }
 .color-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
-#format-color-options .color-swatch {
+.color-options.is-text .color-swatch {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -498,7 +541,7 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
   gap: 1px;
   background: #fff;
 }
-#format-color-options .color-sample { color: var(--swatch); font-size: 13px; font-weight: 700; }
+.color-options.is-text .color-sample { color: var(--swatch); font-size: 13px; font-weight: 700; }
 .color-bar {
   width: 16px;
   height: 3px;
@@ -513,9 +556,9 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
   -webkit-mask: var(--check-icon) center / contain no-repeat;
   mask: var(--check-icon) center / contain no-repeat;
 }
-#format-background-options .color-swatch[aria-checked="true"]::after { background: var(--doc-ink); }
+.color-options.is-background .color-swatch[aria-checked="true"]::after { background: var(--doc-ink); }
 .color-swatch[aria-checked="true"] .color-sample { display: none; }
-#format-color-options .color-swatch[aria-checked="true"]::after { order: -1; width: 13px; height: 13px; }
+.color-options.is-text .color-swatch[aria-checked="true"]::after { order: -1; width: 13px; height: 13px; }
 .color-sample {
   color: var(--doc-ink);
   font-size: 12px;
@@ -1138,7 +1181,7 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
 .popover.code-lang-picker[hidden] { display: none; }
 .code-lang-filter { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); outline: 0; background: var(--surface); font: inherit; font-size: 13px; }
 .code-lang-list { overflow-y: auto; max-height: min(280px, calc(100vh - 80px)); padding: 4px; }
-.code-lang-choice { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; padding: 4px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
+.code-lang-choice { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; padding: 4px 8px; border: 0; border-radius: 5px; background: inherit; color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
 .code-lang-choice:hover { background: rgba(0, 0, 0, .04); }
 .code-lang-choice.active { background: var(--accent-soft); }
 .code-lang-check { color: var(--accent); font-weight: 700; }
@@ -1197,6 +1240,9 @@ button:where(:not(.doc-page-nav)) > .ui-icon:only-child { display: block; margin
   box-shadow: inset 0 0 0 2px var(--accent-soft);
 }
 .attachment-meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.attachment-group > summary { color: var(--muted); font-size: 13px; cursor: pointer; padding: 2px 0; }
+.attachment-group > summary:hover { color: var(--ink); }
+.attachment-group > .attachment-meta { padding-left: 16px; }
 .attachment-meta:has(.attachment-remove) { display: flex; align-items: center; gap: 6px; }
 .attachment-meta > span { flex: 1; min-width: 0; }
 .attachment-remove { flex: none; width: 26px; min-width: 26px; min-height: 26px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
@@ -1346,6 +1392,15 @@ body.image-lightbox-open { overflow: hidden; }
 .content-width-range { width: 100%; accent-color: var(--accent); }
 .content-width-actions { display: flex; gap: 6px; }
 .content-width-note { color: var(--muted); font-size: 11.5px; }
+.font-embed-popover { width: min(360px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 24px)); padding: 12px; display: grid; gap: 8px; }
+.font-embed-popover[hidden] { display: none; }
+.font-embed-head { font-size: 13px; font-weight: 600; color: var(--ink); }
+.font-embed-note { margin: 0; color: var(--muted); font-size: 11.5px; }
+.font-embed-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink); }
+.font-embed-choice { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--ink); cursor: pointer; }
+.font-embed-choice input { margin-top: 3px; accent-color: var(--accent); }
+.font-embed-choice small { display: block; color: var(--muted); font-size: 11.5px; }
+.font-embed-actions { display: flex; justify-content: flex-end; }
 .count-popover { width: min(320px, calc(100vw - 24px)); padding: 12px; display: grid; gap: 8px; }
 .count-popover[hidden] { display: none; }
 .count-head { font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -1669,9 +1724,20 @@ body.image-lightbox-open { overflow: hidden; }
 .suggest-toggle { flex: none; white-space: nowrap; margin-left: auto; border: 1px solid #c9bdf0; background: #f6f3fe; color: #4b2fa8; border-radius: 6px; padding: 3px 10px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .suggest-toggle[aria-pressed="true"] { background: #e9e2fc; }
 .suggest-toggle[hidden] { display: none; }
-.suggest-pane { position: fixed; top: 96px; right: 0; bottom: 0; z-index: 25; width: 320px; overflow-y: auto; padding: 12px 14px 24px; border-left: 1px solid var(--line); background: #fbfbfc; font-size: 13px; }
+.suggest-pane { position: fixed; top: 96px; right: 0; bottom: 0; z-index: 25; width: var(--side-pane-width, 320px); overflow-y: auto; padding: 12px 14px 24px; border-left: 1px solid var(--line); background: #fbfbfc; font-size: 13px; }
 .suggest-pane[hidden] { display: none; }
-.app.suggest-pane-reserved .doc { padding-right: calc(22px + 320px); }
+/* 左右の欄の幅を変える境目(DESIGN_PRINCIPLES P29)。見た目は目次の境目(document-style.js の .doc-page-tree-resizer)と同じ。 */
+/* 重なりは欄と同じにする(欄より後に置くので欄の上に出る)。上げると、ツールバーのメニューが欄の上に開いたときに境目が上に乗る。 */
+.pane-resizer { position: fixed; z-index: 25; width: 9px; outline: 0; cursor: col-resize; touch-action: none; }
+.pane-resizer[hidden] { display: none; }
+.pane-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .12s ease; }
+.pane-resizer:hover::after, .pane-resizer:focus-visible::after { opacity: .55; }
+.pane-resizer.resizing::after { opacity: 1; }
+html.pane-resizing, html.pane-resizing * { cursor: col-resize !important; user-select: none; }
+.side-pane-resizer { right: calc(var(--side-pane-width, 320px) - 5px); bottom: 0; }
+.chart-pane-resizer { z-index: 24; }
+@media print { .pane-resizer { display: none !important; } }
+.app.suggest-pane-reserved .doc { padding-right: calc(22px + var(--side-pane-width, 320px)); }
 /* 狭い画面(1100px 未満)では、右のパネル(提案・文書チェック)を下に出す。右に重ねると本文が隠れるため。本文の欄の下をパネルの高さぶん空けて、最後の行までパネルの上へ送れるようにする。
    top は keepBelowToolbar が要素に直に書くので、!important で外す。 */
 :root { --side-pane-below-height: min(42vh, 380px); }
@@ -1715,8 +1781,84 @@ html.side-pane-below .version-badge { display: none; }
 .sg-popup, .sg-range-bar { position: absolute; z-index: 60; display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #d7dce2; border-radius: 8px; padding: 4px 8px; box-shadow: 0 4px 14px rgba(32, 33, 36, .14); font-size: 12px; }
 .sg-popup[hidden] { display: none; }
 @media print { .suggest-pane, .suggest-toggle, .sg-popup, .sg-range-bar { display: none !important; } }
-.app.check-pane-reserved .doc { padding-right: calc(22px + 320px); }
-.app.guide-pane-reserved .doc { padding-right: calc(22px + 320px); }
+/* ---- コメント(Issue #185。comments.js)。見た目は 2026-12-10 にユーザーが画像で確認した案 ---- */
+/* 印の色はエディタだけ。本文の要素は飾らず(render-unify ③)、comments.js がハイライト(CSS Custom Highlight API)で塗る。保存HTMLでは見せない。 */
+::highlight(monolio-comment) { background-color: rgba(250, 204, 21, .28); text-decoration: underline 2px #eab308; text-underline-offset: 3px; }
+::highlight(monolio-comment-active) { background-color: rgba(250, 204, 21, .55); text-decoration: underline 2px #eab308; text-underline-offset: 3px; }
+.comment-toggle .ui-icon, .comment-bubble .ui-icon { width: 14px; height: 14px; flex: none; }
+.comment-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.cm-resolve { display: inline-flex; align-items: center; gap: 3px; }
+.cm-resolve .ui-icon { width: 13px; height: 13px; }
+.cm-more .ui-icon { width: 15px; height: 15px; }
+.comment-toggle { flex: none; white-space: nowrap; margin-left: auto; border: 1px solid #f3d27a; background: #fffbeb; color: #92400e; border-radius: 6px; padding: 3px 10px; min-height: 0; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.comment-toggle[aria-pressed="true"] { background: #fef3c7; }
+.comment-toggle[hidden] { display: none; }
+.suggest-toggle:not([hidden]) ~ .comment-toggle, .doc-file-state:not([hidden]) ~ .comment-toggle { margin-left: 8px; }
+.app.comment-pane-reserved .doc { padding-right: calc(22px + var(--side-pane-width, 320px)); }
+.comment-pane { color: var(--ink); }
+.cm-head { position: sticky; top: -12px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -12px 0 8px; padding: 12px 0 8px; background: #fbfbfc; }
+.cm-head > b { font-size: 14px; }
+.cm-tabs { display: flex; gap: 2px; margin-left: auto; }
+.cm-tab { min-height: 0; border: 0; background: none; border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 12px; color: var(--muted); }
+.cm-tab.is-on { background: #eef0f4; color: var(--ink); font-weight: 600; }
+.cm-fold { min-height: 0; padding: 2px 8px; font-size: 12px; }
+.cm-thread { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 9px 11px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.cm-thread.is-active { border-color: #eab308; box-shadow: 0 0 0 2px rgba(234, 179, 8, .25); }
+.cm-thread.is-resolved { opacity: .85; }
+.cm-top { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+.cm-quote { flex: 1; min-width: 0; min-height: 0; border: 0; border-left: 3px solid #eab308; border-radius: 0; background: none; padding: 0 0 0 8px; text-align: left; font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-quote.is-block { border-left-color: #94a3b8; }
+.cm-quote:disabled { cursor: default; opacity: 1; }
+.cm-resolve { flex: none; min-height: 0; padding: 1px 8px; font-size: 12px; color: #15803d; }
+.cm-msg { position: relative; margin: 6px 0; }
+.cm-who { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cm-avatar { width: 20px; height: 20px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex: none; }
+.cm-name { font-weight: 600; }
+.cm-kind { border: 1px solid #c9bdf0; color: #4b2fa8; border-radius: 4px; padding: 0 4px; font-size: 10.5px; }
+.cm-time { color: #9ca3af; }
+.cm-more { margin-left: auto; display: inline-flex; min-height: 0; border: 0; background: none; padding: 0 2px; color: #9ca3af; line-height: 1; }
+.cm-body { margin: 2px 0 0 26px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cm-menu { position: absolute; right: 0; top: 20px; z-index: 2; display: flex; flex-direction: column; background: #fff; border: 1px solid #d7dce2; border-radius: 8px; padding: 4px; box-shadow: 0 4px 14px rgba(32, 33, 36, .14); }
+.cm-menu button { min-height: 0; border: 0; background: none; text-align: left; padding: 4px 10px; font-size: 12.5px; }
+.cm-menu button.is-danger { color: #b91c1c; }
+.cm-resolved-by { margin-top: 4px; color: var(--muted); font-size: 11.5px; }
+.cm-composer { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.cm-composer-row { display: flex; align-items: flex-end; gap: 5px; }
+.cm-input, .cm-name-input { flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid #e5e7eb; border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; color: var(--ink); background: #fff; }
+.cm-input { resize: none; line-height: 1.45; max-height: 200px; }
+.cm-input:focus, .cm-name-input:focus { outline: 2px solid rgba(234, 179, 8, .45); border-color: #eab308; }
+.cm-send, .cm-cancel { flex: none; min-height: 0; padding: 4px 9px; font-size: 12px; }
+.cm-send { border-color: #eab308; background: #fffbeb; color: #92400e; font-weight: 600; }
+.cm-empty { color: var(--muted); font-size: 12.5px; margin: 6px 2px; }
+.cm-section { margin: 14px 2px 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.cm-elsewhere { display: flex; gap: 8px; width: 100%; min-height: 0; margin-bottom: 4px; padding: 5px 8px; text-align: left; font-size: 12.5px; }
+.cm-elsewhere-page { flex: none; font-weight: 600; }
+.cm-elsewhere-text { min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 畳んだとき: 行の右の 💬 件数(ユーザー指示「畳んで小さくできるようにしたい」)。本文の右に置き場を空ける。 */
+.comment-layer { position: relative; height: 0; }
+.doc.has-comment-rail { padding-right: 64px; }
+.comment-rail { position: absolute; top: 0; right: -50px; width: 0; height: 0; }
+.comment-bubble { position: absolute; right: 0; display: inline-flex; align-items: center; gap: 3px; min-height: 0; padding: 1px 7px; border: 1px solid #f3d27a; border-radius: 10px; background: #fffbeb; color: #92400e; font: 600 12px/1.5 system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+.comment-bubble.is-open, .comment-bubble:hover { background: #fef3c7; }
+.comment-popover { position: absolute; right: 0; z-index: 30; width: min(320px, 100%); font-size: 13px; }
+.comment-popover[hidden] { display: none; }
+.comment-popover .cm-thread { box-shadow: 0 8px 24px rgba(15, 23, 42, .18); }
+@media print { .comment-pane, .comment-toggle, .comment-rail, .comment-popover { display: none !important; } ::highlight(monolio-comment), ::highlight(monolio-comment-active) { background-color: transparent; text-decoration: none; } .doc.has-comment-rail { padding-right: 22px; } }
+/* ---- 提案モード(人の書き換えを提案にする) ---- */
+.suggest-mode-toggle { flex: none; white-space: nowrap; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; border: 1px solid #c9bdf0; background: #fff; color: #4b2fa8; border-radius: 6px; padding: 3px 10px; min-height: 0; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.suggest-mode-toggle .ui-icon { width: 14px; height: 14px; }
+.suggest-mode-toggle.on { background: #4b2fa8; color: #fff; border-color: #4b2fa8; }
+.doc-file-state:not([hidden]) ~ .suggest-mode-toggle, .suggest-mode-toggle ~ .suggest-toggle, .suggest-mode-toggle ~ .comment-toggle { margin-left: 8px; }
+.suggest-mode-band { justify-self: stretch; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 -18px -10px; padding: 6px 18px; background: #f3effd; border-top: 1px solid #c9bdf0; color: #3b2391; font-size: 13px; }
+.suggest-mode-band[hidden] { display: none; }
+.suggest-mode-band b { font-weight: 700; }
+.suggest-mode-name { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.suggest-mode-name input { width: 9em; min-height: 0; padding: 1px 6px; border: 1px solid #c9bdf0; border-radius: 5px; font: inherit; }
+.suggest-mode-end { margin-left: auto; min-height: 0; padding: 2px 10px; font: inherit; font-size: 12px; border: 1px solid #c9bdf0; background: #fff; color: #4b2fa8; border-radius: 6px; cursor: pointer; }
+body.suggest-mode-on #blocks .block:focus-within { outline: 2px solid #b9a6f0; outline-offset: 3px; border-radius: 3px; }
+@media print { .suggest-mode-toggle, .suggest-mode-band { display: none !important; } body.suggest-mode-on #blocks .block:focus-within { outline: none; } }
+.app.check-pane-reserved .doc { padding-right: calc(22px + var(--side-pane-width, 320px)); }
+.app.guide-pane-reserved .doc { padding-right: calc(22px + var(--side-pane-width, 320px)); }
 .guide-toc { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 4px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .guide-toc a { padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font-size: 12px; text-decoration: none; }
 .guide-toc a:hover { border-color: var(--accent); color: var(--accent); }
@@ -1730,7 +1872,7 @@ html.side-pane-below .version-badge { display: none; }
 .guide-body ul, .guide-body ol { margin: 6px 0; padding-left: 20px; }
 .guide-body code { padding: 0 3px; border-radius: 3px; background: #eef0f3; font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .guide-body pre { margin: 6px 0; padding: 8px; overflow-x: auto; border-radius: 6px; background: #eef0f3; }
-.guide-body pre code { padding: 0; background: none; }
+.guide-body pre code { padding: 0; background: inherit; }
 .guide-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 6px 0; font-size: 12px; }
 .guide-body th, .guide-body td { padding: 3px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 .guide-body blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
@@ -2004,7 +2146,7 @@ html.side-pane-below .version-badge { display: none; }
 .db-page-filter { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
 .db-page-filter:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .db-page-options { display: grid; max-height: 220px; overflow-y: auto; }
-.db-page-option { overflow: hidden; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.db-page-option { overflow: hidden; padding: 5px 8px; border: 0; border-radius: 6px; background: inherit; color: var(--ink); font-size: 13px; text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .db-page-option:hover { background: var(--soft); }
 .db-page-option[aria-selected="true"] { background: var(--accent-soft); }
 .confirm-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(32, 33, 36, .32); }
@@ -2213,14 +2355,66 @@ body.table-focus .page-cover { display: none !important; }
 .dge-title { font-weight: 700; margin-right: 6px; }
 .dge-status { color: var(--warn); }
 .dge-spacer { flex: 1; }
-.dge-button, .dge-toggle { min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
-.dge-button:hover, .dge-toggle:hover, .dge-tool:hover, .dge-icon-button:hover { background: var(--accent-soft); }
+.dge-button { min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.dge-button:hover, .dge-tool:hover, .dge-icon-button:hover { background: var(--accent-soft); }
 .dge-button:disabled { opacity: .4; cursor: default; background: var(--surface); }
-.dge-button.is-on, .dge-toggle.is-on, .dge-tool.is-on, .dge-icon-button.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.dge-button.is-on, .dge-tool.is-on, .dge-icon-button.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .dge-close { margin-left: 6px; }
-.dge-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 88px minmax(0, 1fr) 240px; }
-.dge-tools { display: grid; grid-template-columns: repeat(2, 36px); align-content: start; justify-content: center; gap: 4px; padding: 8px 4px; border-right: 1px solid var(--line); background: var(--soft); overflow-y: auto; }
-.dge-tool, .dge-icon-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
+.dge-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.dge-body.is-pane-open { grid-template-columns: minmax(0, 1fr) var(--dge-pane-w, 240px); }
+/* 道具と書式は上の帯(Google スライドと同じ置き方。ユーザー指示 2026-12-11)。帯は1段のまま、入らない分は横に送る
+   (選ぶたびに段の数が変わると、キャンバスの高さが変わり、押した所と図の位置がずれる)。 */
+.dge-bar { box-sizing: border-box; height: 46px; flex: none; display: flex; flex-wrap: nowrap; overflow: hidden; align-items: center; gap: 2px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: var(--soft); }
+.dge-bar > *, .dge-context > * { flex: none; }
+.dge-bar .dge-button { min-height: 30px; border-color: transparent; background: transparent; }
+.dge-bar .dge-button.is-on { border-color: var(--accent); }
+.dge-bar .dge-tool { width: 32px; height: 32px; }
+.dge-sep { width: 1px; height: 22px; margin: 0 6px; background: var(--line); }
+.dge-tool-group { display: inline-flex; align-items: center; gap: 3px; height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.dge-tool-group svg { width: 20px; height: 20px; }
+.dge-tool-group:hover { background: var(--accent-soft); }
+.dge-tool-group.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.dge-caret { font-size: 10px; color: var(--muted); }
+.dge-bar .dge-tool.dge-tool-labeled { display: inline-flex; gap: 3px; width: auto; padding: 0 6px; }
+.dge-bar .dge-tool.dge-tool-labeled svg { width: 20px; height: 20px; }
+.dge-tool-menu { position: fixed; z-index: 3; max-width: min(360px, calc(100vw - 16px)); padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgba(0, 0, 0, .14); }
+.dge-tool-menu[hidden] { display: none; }
+.dge-tool-menu-title { margin: 4px 2px; color: var(--muted); font-size: 11px; }
+.dge-tool-menu-grid { display: grid; grid-template-columns: repeat(8, 36px); gap: 4px; }
+.dge-context { display: flex; flex-wrap: nowrap; flex: none; align-items: center; gap: 4px; }
+.dge-context .dge-field.dge-compact { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.dge-context .dge-field.dge-compact span { color: var(--muted); font-size: 12px; }
+.dge-context .dge-field.dge-compact input { width: 52px; }
+.dge-context .dge-field.dge-compact select { width: auto; max-width: 110px; }
+.dge-canvas.is-panning { cursor: grabbing !important; }
+.dge-bar .dge-icon-button, .dge-overflow .dge-icon-button { width: auto; min-width: 32px; height: 32px; padding: 0 4px; }
+.dge-bar .dge-icon-button svg, .dge-overflow .dge-icon-button svg { width: 18px; height: 18px; }
+.dge-bar .dge-list-button, .dge-overflow .dge-list-button { display: inline-flex; align-items: center; gap: 1px; }
+.dge-stepper { display: inline-flex; align-items: center; gap: 2px; }
+.dge-stepper input { box-sizing: border-box; width: 40px; height: 26px; margin: 0; text-align: center; border: 1px solid var(--line); border-radius: 4px; }
+.dge-step { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.dge-step:hover { background: var(--accent-soft); }
+.dge-overflow { position: fixed; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgba(0, 0, 0, .14); }
+.dge-overflow[hidden], .dge-more[hidden] { display: none; }
+.dge-checkbox { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; font-size: 12px; cursor: pointer; }
+.dge-checkbox input { margin: 0; }
+.dge-shape-menu { width: auto; min-width: 0; padding: 6px 8px; }
+.dge-align-menu { display: grid; grid-template-columns: repeat(3, 36px); gap: 4px; width: auto; min-width: 0; padding: 6px; }
+.dge-align-cell { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
+.dge-align-cell:hover { background: var(--accent-soft); }
+.dge-align-cell.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.dge-align-cell svg { width: 22px; height: 22px; }
+.dge-overflow .dge-color-field > span { display: none; }
+.dge-color-tool .color-glyph.is-icon { display: grid; place-items: center; padding: 0; }
+.dge-color-tool .color-glyph.is-icon svg { width: 17px; height: 17px; }
+.dge-context .dge-color-field > span { display: none; }
+/* 狭い窓では道具の名前を隠し、絵だけにする(名前はマウスを載せると出る)。 */
+@media (max-width: 1100px) { .dge-bar .dge-tool-group-label { display: none; } }
+/* 左の道具と右の設定の幅は、境目をドラッグして変えられる(ユーザー指示 2026-12-11)。ダブルクリックで元の幅。 */
+.dge-splitter { position: absolute; top: 0; bottom: 0; z-index: 2; width: 7px; cursor: col-resize; touch-action: none; }
+.dge-splitter:hover, .dge-splitter.resizing, .dge-splitter:focus-visible { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.dge-splitter-pane { right: calc(var(--dge-pane-w, 240px) - 4px); }
+.dge-tool, .dge-icon-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: inherit; color: var(--ink); cursor: pointer; }
 .dge-tool svg, .dge-icon-button svg { width: 22px; height: 22px; }
 .dge-stage { position: relative; min-width: 0; min-height: 0; }
 .dge-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; background: var(--surface); }
@@ -2228,36 +2422,69 @@ body.table-focus .page-cover { display: none !important; }
 .dge-svg { display: block; width: 100%; height: 100%; user-select: none; }
 .dge-grid-dot { fill: var(--line); }
 .dge-line-hit { fill: none; stroke: transparent; pointer-events: stroke; cursor: pointer; }
+.dge-box-hit { fill: transparent; stroke: none; pointer-events: all; }
+.dge-line-hit-end { fill: transparent; stroke: none; pointer-events: all; cursor: pointer; }
 .dge-svg [data-diagram-id] { cursor: move; }
 .dge-sel { fill: none; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+.dge-menu { position: fixed; z-index: 1; }
+/* 図形の色は、本文の「文字の色・背景の色」と同じ部品(color-tool・color-popover)で選ぶ。ここには図形にしかないもの(線の色・なし)だけを足す。 */
+.color-options.is-line .color-swatch { background: var(--swatch); }
+.color-options.is-line .color-swatch[aria-checked="true"]::after { background: #fff; }
+.color-options .color-swatch.is-none[aria-checked="true"]::after { background: var(--doc-ink); }
+.dge-color-popover { width: min(400px, calc(100vw - 24px)); }
+.color-options .color-swatch.is-none { background: linear-gradient(135deg, transparent 45%, var(--warn) 45% 55%, transparent 55%), var(--surface); }
+/* 選んだ透明は、斜線を薄くして印を見やすくする(斜線と重なって印が読めなかった。ユーザー指摘 2026-12-11)。 */
+.color-options .color-swatch.is-none[aria-checked="true"] { background: linear-gradient(135deg, transparent 45%, color-mix(in srgb, var(--warn) 30%, transparent) 45% 55%, transparent 55%), var(--surface); }
+.dge-group { fill: none; stroke: var(--accent); pointer-events: none; }
 .dge-sel-line { fill: none; stroke: var(--accent); opacity: .35; pointer-events: none; }
 .dge-handle { fill: var(--surface); stroke: var(--accent); cursor: nwse-resize; }
 .dge-handle[data-handle="n"], .dge-handle[data-handle="s"] { cursor: ns-resize; }
 .dge-handle[data-handle="e"], .dge-handle[data-handle="w"] { cursor: ew-resize; }
 .dge-handle[data-handle="ne"], .dge-handle[data-handle="sw"] { cursor: nesw-resize; }
 .dge-handle[data-via] { cursor: move; }
+/* 回転の取っ手と、画像の切り抜き(PowerPoint と同じく黒い取っ手)。ぼかしの枠は文書では見えないので、編集画面だけ破線で見せる。 */
+.dge-rotate { fill: var(--surface); stroke: var(--accent); cursor: grab; }
+.dge-rotate-stem { stroke: var(--accent); pointer-events: none; }
+.dge-crop-outside { opacity: .35; pointer-events: none; }
+.dge-ink { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.dge-crop-full { fill: none; stroke: var(--muted); stroke-dasharray: 3 3; pointer-events: none; }
+.dge-crop-frame { fill: none; stroke: var(--accent); pointer-events: none; }
+.dge-crop-handle { fill: #000; stroke: #fff; cursor: nwse-resize; }
+.dge-crop-handle[data-crop="n"], .dge-crop-handle[data-crop="s"] { cursor: ns-resize; }
+.dge-crop-handle[data-crop="e"], .dge-crop-handle[data-crop="w"] { cursor: ew-resize; }
+.dge-crop-handle[data-crop="ne"], .dge-crop-handle[data-crop="sw"] { cursor: nesw-resize; }
+.image-lightbox-edit-bar { left: 16px; right: auto; }
+.image-lightbox-edit-bar[hidden] { display: none; }
+.dge-svg .doc-diagram-blur { stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .dge-end { fill: var(--surface); stroke: var(--accent); cursor: crosshair; }
 .dge-port { fill: var(--accent); stroke: var(--surface); cursor: crosshair; }
 .dge-port:hover { r: 6px; }
 .dge-guide { stroke: var(--warn); stroke-dasharray: 4 3; pointer-events: none; }
 .dge-marquee { fill: var(--accent-soft); fill-opacity: .4; stroke: var(--accent); pointer-events: none; }
+/* 右から左へ囲む(触れたものも選ぶ)ときは、緑の点線で見分ける(CAD と同じ見分け方)。 */
+.dge-marquee.is-crossing { fill: #E3F2E1; stroke: #2E7D32; }
 .dge-snap { fill: none; stroke: var(--ok); pointer-events: none; }
 .dge-code { position: absolute; inset: 0 0 64px; width: 100%; height: calc(100% - 64px); box-sizing: border-box; padding: 12px; border: 0; resize: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.5; }
-.dge-code-problems { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; overflow: auto; padding: 6px 12px; border-top: 1px solid var(--line); color: var(--warn); white-space: pre-wrap; }
+/* 地は窓と同じ色を自分で塗る。透明な欄の上に誤りの文を直接書くと、WebKitGTK では文字が太く見える(Issue #384。背景を引き継ぐ先の .dge-stage も透明)。 */
+.dge-code-problems { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; overflow: auto; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--surface); color: var(--warn); white-space: pre-wrap; }
 .dge-pane { overflow-y: auto; padding: 10px 12px; border-left: 1px solid var(--line); background: var(--soft); }
 .dge-pane-title { margin: 4px 0 8px; font-weight: 700; }
 .dge-label { margin: 10px 0 4px; color: var(--muted); font-size: 12px; }
 .dge-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-.dge-shapes .dge-icon-button { width: 30px; height: 30px; }
-.dge-shapes .dge-icon-button svg { width: 18px; height: 18px; }
 .dge-swatch { width: 20px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
 .dge-swatch.is-none { background: linear-gradient(135deg, transparent 45%, var(--warn) 45% 55%, transparent 55%), var(--surface); }
 .dge-swatch.is-on { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dge-color { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
 .dge-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
-.dge-field span { color: var(--muted); font-size: 12px; }
+.dge-field > span { color: var(--muted); font-size: 12px; }
 .dge-field input, .dge-field select { width: 120px; min-height: 26px; box-sizing: border-box; font: inherit; }
 .dge-xywh { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
 .dge-xywh .dge-field input { width: 64px; }
 .dge-hint { margin: 6px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.dge-hint.dge-warn { padding: 6px 8px; border: 1px solid #f0c27a; border-radius: 6px; background: #fff4e5; color: #8a5a00; }
+.dge-text-shape { position: fixed; z-index: 1; box-sizing: border-box; overflow: hidden; outline: 1px dashed var(--accent); font-family: sans-serif; }
+.dge-text-side { height: 100%; }
+.dge-text-side.is-left { float: left; }
+.dge-text-side.is-right { float: right; }
+.dge-text-edit-shape { box-sizing: border-box; min-height: 100%; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--accent); }
 .dge-text-edit { position: fixed; z-index: 1; box-sizing: border-box; padding: 4px; border: 2px solid var(--accent); border-radius: 4px; background: var(--surface); font: inherit; font-size: 14px; text-align: center; resize: none; }

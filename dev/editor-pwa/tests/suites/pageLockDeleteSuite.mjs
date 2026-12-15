@@ -2,7 +2,7 @@
 // Copyright (C) woodenCaliper
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DOWNLOADS, FONT_FAMILY, FONT_FIXTURE, OUT, PORT, openMenu, pickFont } from "../lib.mjs";
+import { DOWNLOADS, FONT_FAMILY, FONT_FIXTURE, OUT, PORT, openMenu, pickFont, usePcFonts } from "../lib.mjs";
 
 // ---- ロック中のページがあるとき、ページの削除・埋め込みフォントの削除を断る ----
 // (A) ページの削除・埋め込みフォントの削除は、ほかのページの本文も書き換える。ロック中のページを書き換えると安全網が
@@ -54,6 +54,7 @@ export default async function pageLockDeleteSuite({ context }) {
   };
 
   try {
+    await usePcFonts(fresh, [{ family: FONT_FAMILY, path: FONT_FIXTURE }]);
     await fresh.goto(`http://127.0.0.1:${PORT}/`);
     await fresh.waitForSelector("#blocks .block-content");
 
@@ -97,12 +98,6 @@ export default async function pageLockDeleteSuite({ context }) {
       { id: "P1", title: "Home", blocks: [{ id: "a", type: "paragraph", text: "home" }, { id: "l2", type: "page", pageId: "P2" }] },
       { id: "P2", title: "Styled", blocks: [{ id: "b", type: "paragraph", text: "styled text" }] },
     ] });
-    const chooser = fresh.waitForEvent("filechooser");
-    await openMenu(fresh, "files");
-    await fresh.locator("#embed-font").click();
-    await (await chooser).setFiles(FONT_FIXTURE);
-    await fresh.waitForFunction((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY, { timeout: 5000 }).catch(() => {});
-    await fresh.keyboard.press("Escape");
     await gotoPage("Styled");
     await fresh.evaluate(() => {
       const editable = document.querySelector('#blocks .block-content[data-id="b"]');
@@ -114,6 +109,8 @@ export default async function pageLockDeleteSuite({ context }) {
     });
     await pickFont(fresh, FONT_FAMILY);
     await fresh.waitForTimeout(200);
+    // 保存すると書体の中身が文書に入り、添付の一覧に消すボタンが出る(Issue #400)。
+    await save();
     await fresh.locator("#page-lock-toggle").click();
     await fresh.waitForTimeout(200);
     await gotoPage("Home");
@@ -122,12 +119,10 @@ export default async function pageLockDeleteSuite({ context }) {
     await fresh.locator(`#attachment-summary .attachment-remove[data-font-family="${FONT_FAMILY}"]`).click();
     await fresh.waitForTimeout(200);
     const fontNotice = await notice();
-    const stillRegistered = await fresh.evaluate((family) => [...document.fonts].some((face) => face.family === family), FONT_FAMILY);
     await fresh.keyboard.press("Escape");
     const fontModel = await save();
     const styledHtml = fontModel.pages.find((page) => page.id === "P2")?.blocks[0]?.html || "";
     result.deleteFontUsedOnLockedPageIsRefused = fontNotice.includes("ロック中のページ「Styled」") && fontNotice.includes("フォント")
-      && stillRegistered
       && fontModel.fonts.some((font) => font.family === FONT_FAMILY)
       && styledHtml.includes(FONT_FAMILY);
 

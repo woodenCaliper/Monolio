@@ -147,8 +147,8 @@ export default async function format2Suite({ context }) {
       const pureWrittenDiff = differences(pure.manifest1, pure.written1);
       const pureInnerDiff = differences(pure.inner1, pure.inner2);
       const blockCount = (fileManifest.pages || []).reduce((sum, item) => sum + (item.blocks || []).length, 0);
-      result["format2Sample" + sample.key + "Is20"] = fileManifest.formatVersion === "2.1" && JSON.stringify(fileManifest.pages).includes('"children":');
-      result["format2Pure" + sample.key + "MeaningSame"] = blockCount > 100 && pure.version === "2.1" && pureMeaningDiff.length === 0
+      result["format2Sample" + sample.key + "Is20"] = fileManifest.formatVersion === "2.8" && JSON.stringify(fileManifest.pages).includes('"children":');
+      result["format2Pure" + sample.key + "MeaningSame"] = blockCount > 100 && pure.version === "2.8" && pureMeaningDiff.length === 0
         && pure.attachments === (fileManifest.attachments || []).length && pureWrittenDiff.length === 0;
       result["format2Pure" + sample.key + "ManifestStable"] = pureManifestDiff.length === 0 && pure.sameAgain;
       result["format2Pure" + sample.key + "InnerStable"] = pureInnerDiff.length === 0;
@@ -255,7 +255,7 @@ export default async function format2Suite({ context }) {
       const appMeaningDiff = differences(await canonOf(memoryOpened), await canonOf(memoryReopened));
       const appMemoryDiff = differences(memoryReopened, memoryThird);
       const values = Object.values(manifest1.derived?.blocks || {});
-      result["format2App" + sample.key + "Saves20"] = manifest1.formatVersion === "2.1" && values.some((item) => item.values) && values.some((item) => item.number)
+      result["format2App" + sample.key + "Saves20"] = manifest1.formatVersion === "2.8" && values.some((item) => item.values) && values.some((item) => item.number)
         && !/"(indent|columnGroup|html|integrity|tableHeader|imageWidth)":/.test(JSON.stringify(manifest1))
         && !["title", "createdAt", "integrity"].some((key) => key in manifest1) && Object.keys(manifest1).at(-1) === "derived";
       result["format2App" + sample.key + "ManifestStable"] = appManifestDiff.length === 0 && (manifest1.pages || []).length === (fileManifest.pages || []).length;

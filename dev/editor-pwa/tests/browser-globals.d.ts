@@ -10,6 +10,7 @@ declare function showSaveFilePicker(options?: any): Promise<any>;
 interface Window {
   SingleHtmlFormat: any;
   DocumentStyle: any;
+  FontSubset: any;
   TexMath: any;
   CodeHighlight: any;
   TableModel: any;
@@ -18,11 +19,14 @@ interface Window {
   DocumentCheck: any;
   ForeignPaste: any;
   SuggestDiff: any;
+  DocumentComments: any;
+  SuggestMode: any;
   DocumentMarkdown: any;
   DraftStore: any;
   PageGraph: any;
     MeshViewer: any;
   DocumentDiagram: any;
+  DocumentDiagramDrawio: any;
   DiagramEditor: any;
   MonolioEmojiData: any;
   mermaid: any;

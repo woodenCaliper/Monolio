@@ -18,6 +18,8 @@ export default async function format1ImportSuite({ context }) {
   const errors = [];
   const v1Html = await readFile(FIXTURE_HTML, "utf8");
   const expected = JSON.parse(await readFile(FIXTURE_EXPECTED, "utf8"));
+  // 2.7 より前のファイルの丸ごと入った書体は、開くと「丸ごと」の設定になる(Issue #400。1.0 のアプリには無かった設定なので、見本の外で足す)
+  expected.settings = { ...expected.settings, fontEmbed: "full" };
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.accept());
   page.on("pageerror", (error) => errors.push(error.message));

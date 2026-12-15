@@ -1,19 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) woodenCaliper
 import { readFile, writeFile, mkdtemp } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PORT, manifestOfHtml, editManifestInHtml } from "../lib.mjs";
 
-// ---- AI 向けの案内(docs/format/index.md。保存ファイルの注釈のリンク先)の例が、そのまま動くこと ----
+// ---- AI 向けの案内(いちばん上の docs/format/index.md。保存ファイルの注釈のリンク先)の例が、そのまま動くこと ----
 // ユーザー「AI 向けのドキュメントを用意してほしい。MONOLIO の操作方法のようなもの」→「リンクのようなものを一つ書いておいて、それを読んでもらう形」。
 // 保存の形が変わって手引きが古くなったら、ここが赤になる(手引きも直すこと)。
 export default async function aiGuideSuite({ context }) {
   const result = {};
   // 改行は LF にそろえて読む(Windows の作業フォルダでは CRLF で取り出され、下の ```json\n などの読み取りが外れていた)。
-  const guide = (await readFile(fileURLToPath(new URL("../../../docs/format/index.md", import.meta.url)), "utf8")).replace(/\r\n/g, "\n");
+  const guide = (await readFile(fileURLToPath(new URL("../../../../docs/format/index.md", import.meta.url)), "utf8")).replace(/\r\n/g, "\n");
+  // GitHub Pages が配るのは公開用リポジトリのいちばん上の docs/ だけ。v347 のフォルダ分けで案内が dev/docs/ へ移り、
+  // 保存したファイルすべての注釈のリンク(…/Monolio/format/)が 404 になっていた。リンクを持つ所が指す先が docs/ にあるかを見る。
+  const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+  const pagesLinks = [];
+  for (const source of ["dev/editor-pwa/document-format.js", "README.md", "README.en.md", "docs/index.md"]) {
+    const text = await readFile(join(repoRoot, source), "utf8");
+    for (const match of text.matchAll(/https:\/\/woodencaliper\.github\.io\/Monolio\/([\w./-]*)/g)) pagesLinks.push({ source, path: match[1] });
+  }
+  const pagesFileOf = (path) => {
+    const candidates = path === "" || path.endsWith("/") ? [path + "index.md", path + "index.html"]
+      : path.endsWith(".html") ? [path, path.replace(/\.html$/, ".md")] : [path, path + ".md", path + "/index.md"];
+    return candidates.find((candidate) => existsSync(join(repoRoot, "docs", candidate))) || "";
+  };
+  const missingPages = pagesLinks.filter((link) => !pagesFileOf(link.path));
+  result.pagesLinksPointIntoDocs = pagesLinks.some((link) => link.path === "format/") && missingPages.length === 0;
+  result.pagesLinksMissing = missingPages.map((link) => link.source + ": " + link.path).join(" | ");
   const work = await mkdtemp(join(tmpdir(), "monolio-guide-"));
   const file = join(work, "文書.html").replace(/\\/g, "/");
   const fresh = await context.newPage();
@@ -95,7 +112,7 @@ export default async function aiGuideSuite({ context }) {
         power: row("t1")?.querySelector('[data-row="1"][data-cell="2"]')?.textContent || "",
       };
     });
-    result.aiGuideDocumentExampleOpens = docExample.formatVersion === "2.1" && exampleView.bold === "25℃" && exampleView.ref === "表1"
+    result.aiGuideDocumentExampleOpens = docExample.formatVersion === "2.8" && exampleView.bold === "25℃" && exampleView.ref === "表1"
       && exampleView.nested === "1" && exampleView.code === "v2.1" && exampleView.power === "6";
     result.aiGuideDocumentExampleEvidence = exampleView;
     result.aiGuideNoPageErrors = errors.length === 0;

@@ -34,7 +34,7 @@ const RICH_TYPES = [
   "bullet", "bullet", "numbered", "numbered", "todo", "toggle", "toggle", "quote", "callout",
 ];
 const OTHER_TYPES = ["code", "math", "mermaid", "chart", "table", "table", "attachment", "divider", "pagebreak", "toc"];
-const PALETTE = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+const PALETTE = ["gray", "brown", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "red"];
 
 export function randomDocument(seed, options = {}) {
   const { overLimit = true, maxBlocks = 18 } = options;
@@ -67,6 +67,8 @@ export function randomDocument(seed, options = {}) {
         () => '<code class="inline-code" data-code="' + text.replace(/"/g, "&quot;") + '">' + text + "</code>",
         () => '<span class="inline-math" data-tex="x^' + r.int(1, 9) + '"></span>',
         () => "<br>",
+        // コメントの印(保存形式 2.5)。重なり・ほかの書式の中・行き先の無い id も混ぜる。
+        () => '<span class="comment-mark" data-comment="' + r.pick(["cm-1", "cm-2", "cm-1 cm-2", "cm-x"]) + '">' + (r.chance(0.3) ? "<b>" + text + "</b>" : text) + "</span>",
       ])());
     }
     return parts.join("");
@@ -228,6 +230,12 @@ export function randomDocument(seed, options = {}) {
   });
   const doc = { title: pages[0].title, fonts: [], attachments: [], pages };
   if (r.chance(0.2)) doc.settings = { headingNumbers: r.chance(0.5), smallText: r.chance(0.5) };
+  if (r.chance(0.3)) {
+    doc.comments = [
+      { id: "cm-1", quote: plainText(false), messages: [{ id: "m-1", author: { name: plainText(false), kind: "human" }, createdAt: "2026-12-10T01:00:00.000Z", text: plainText(false) }] },
+      { id: "cm-2", block: pages[0].blocks[0]?.id, resolved: r.chance(0.5), messages: [{ id: "m-2", author: { name: "AI", kind: "ai" }, createdAt: "", text: plainText(false) + "\n" + plainText(false) }] },
+    ];
+  }
   return { doc, attachmentSpecs };
 }
 

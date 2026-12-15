@@ -144,7 +144,8 @@ try {
     const fmt = window.SingleHtmlFormat;
     const empty = fmt.readPortableHtml(fmt.buildPortableHtml({ pages: [{ id: "P", title: "P", blocks: [] }], fonts: [], attachments: [] }));
     const doc = fmt.documentOf({ ...empty.manifest, pages, trash: [], suggestions: [], settings: { headingNumbers: true } }, empty.attachmentStore, null);
-    return fmt.buildPortableHtml(doc);
+    // アプリの保存と同じく、標準の書体の使っている字を埋め込む(Issue #387)。
+    return window.FontSubset.embed(fmt.buildPortableHtml(doc));
   }, PAGES);
   await page.evaluate((h) => { window.showOpenFilePicker = async () => [{ getFile: async () => new File([h], "architecture.html", { type: "text/html" }) }]; }, html);
   await page.locator("#menu-file-button").click();

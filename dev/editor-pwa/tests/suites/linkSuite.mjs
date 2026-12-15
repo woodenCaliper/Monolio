@@ -68,6 +68,28 @@ export default async function linkSuite({ context }) {
     const mixed = await blockOf("混ざった:");
     result.linkMixedPasteStaysText = Boolean(mixed?.text.includes("https://mixed.example/")) && mixed.links.length === 0;
 
+    // 文字を選んで URL を貼ると、文字はそのままでリンクになり、Ctrl+Z 1回で元の文字に戻る(Issue #379)。
+    await fresh.keyboard.press("End");
+    await fresh.keyboard.press("Enter");
+    await fresh.keyboard.type("選んで貼る: 公式サイトを見る");
+    await selectText("選んで貼る:", "公式サイト");
+    await fresh.evaluate((text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, "https://select.example/home");
+    await fresh.waitForTimeout(100);
+    const onSelection = await blockOf("選んで貼る:");
+    await fresh.keyboard.press("Control+z");
+    await fresh.waitForTimeout(150);
+    const afterUndo = await blockOf("選んで貼る:");
+    result.linkPasteUrlOnSelectionLinksText = onSelection?.text === "選んで貼る: 公式サイトを見る"
+      && JSON.stringify(onSelection.links) === JSON.stringify([["公式サイト", "https://select.example/home"]])
+      && afterUndo?.text === "選んで貼る: 公式サイトを見る" && afterUndo.links.length === 0;
+    // 元に戻したあとのカーソルは範囲の頭に戻るので、行の終わりへ移して続ける。
+    await fresh.locator("#blocks .block-content", { hasText: "選んで貼る:" }).click();
+    await fresh.keyboard.press("End");
+
     await fresh.keyboard.press("Enter");
     await fresh.keyboard.type("参考資料はこちら");
     await selectText("参考資料", "こちら");

@@ -67,6 +67,7 @@ Line up links to other documents or to pages in the same document and use the ta
 
 Write math in the text or in its own block using part of the TeX notation.
 With Mermaid you can draw flowcharts, sequence diagrams, and more from code.
+With the drawing block you can lay out shapes, lines, text, and images on screen (grouping, snapping lines, and cropping, rotating, blurring, freehand drawing, and callouts on images). You can also paste drawings copied from draw.io.
 
 A saved HTML file contains the already drawn math and diagrams, so the reader does not need to prepare any drawing library.
 
@@ -80,6 +81,12 @@ You can refer to headings, figures, and tables from the text, and the numbers ar
 Without rewriting the text right away, you can put proposed changes into the document and accept or reject them while looking at the differences.
 Suggestions added by people or AI can be reviewed block by block or cell by cell.
 If an external tool rewrites a file you have open, the differences can be reviewed as suggestions too.
+Turn on "Suggestion mode" to make your own edits into suggestions instead of changing the text.
+
+### Discuss with comments
+
+Add comments to text or blocks, reply to them, and resolve them (the text itself does not change).
+When you just want to read, fold the list away; only a small mark stays beside lines that have comments.
 
 ### Check the document before saving or sharing
 
@@ -91,10 +98,12 @@ Choose an item to jump to that place, and re-check after fixing. URLs outside th
 You can print a document, or save it as a PDF with the browser's print function.
 You can specify page breaks, and folded content is expanded when printing.
 
-### Choose fonts, and embed them if needed
+### Choose fonts
 
-By default Monolio uses the fonts of the operating system.
-To keep the typeface the same across environments, you can attach fonts that allow embedding and embed them in the document.
+Monolio comes with standard typefaces (Noto Sans JP, Noto Serif JP, and others). You can choose the text weight from W1 to W9.
+You can also use the fonts installed on your computer.
+A saved HTML file embeds only the characters and weights it uses, so it looks the same even where the reader does not have the font.
+Fonts whose license forbids embedding are not put into the saved HTML, and Monolio tells you so.
 
 ## Guide and feature tour
 
@@ -129,7 +138,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 - You may use it as an individual or a company, use it for work, modify it, and redistribute it for free or for a fee.
   When you distribute Monolio (the original or a modified version), pass on the GPL terms and provide the corresponding source code in accordance with the GPL.
 - **The GPL does not extend to documents or other work you create with Monolio.** The contents of a document belong to whoever made it.
-  However, a saved HTML file contains Monolio's script and styles (that part is GPL-3.0-or-later; the notice is in the comment at the top of the HTML).
+  A saved HTML file contains Monolio's script and styles so that it can be read in a browser alone. **That part is licensed under MIT-0 (no conditions)**: anyone may use,
+  modify and distribute it for any purpose, without conditions (the GPL does not apply, and no notice has to be kept). You can send a saved HTML file like any other file.
+  MIT-0 does not extend to the document content either, so confidentiality and similar terms apply as before. Only documents with diagram pictures (Mermaid) carry the Mermaid (MIT) credit in the comment.
 - Source files carry `SPDX-License-Identifier: GPL-3.0-or-later`. Bundled third-party code keeps its original license.
 
 ### How to get the source code

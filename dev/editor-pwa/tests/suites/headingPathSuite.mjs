@@ -27,7 +27,8 @@ export default async function headingPathSuite({ context }) {
     { id: "h1a", type: "heading1", text: "1. 概要" }, ...filler("a", 3),
     { id: "h2a", type: "heading2", text: "1.1 目的" }, ...filler("b", 4),
     { id: "h3a", type: "heading3", text: "1.1.1 前提" }, ...filler("c", 10),
-    { id: "h4a", type: "heading4", text: "見出し4は載せない" }, ...filler("f", 6),
+    { id: "h4a", type: "heading4", text: "1.1.1.1 見出し4" }, ...filler("f", 6),
+    { id: "h5a", type: "heading5", text: "見出し5" }, ...filler("j", 6),
     { id: "h2b", type: "heading2", text: LONG }, ...filler("d", 10),
     { id: "h1b", type: "heading1", text: "2. 制御の方式" }, ...filler("e", 30),
     { id: "h1c", type: "heading1", text: LONG_ALONE }, ...filler("g", 12),
@@ -92,7 +93,12 @@ export default async function headingPathSuite({ context }) {
     await placeHeading(fresh, editorHeading("h4a"), toolbarBottom, 4);
     await settle(fresh);
     const four = await bar(fresh, BAR, ITEM);
-    result.headingPathSkipsHeading4 = JSON.stringify(four.items) === JSON.stringify(["1. 概要", "1.1 目的", "1.1.1 前提"]);
+    await placeHeading(fresh, editorHeading("h5a"), toolbarBottom, 4);
+    await settle(fresh);
+    const five = await bar(fresh, BAR, ITEM);
+    // 見出し4・5も載せる(Issue #363)。
+    result.headingPathShowsHeading4And5 = JSON.stringify(four.items) === JSON.stringify(["1. 概要", "1.1 目的", "1.1.1 前提", "1.1.1.1 見出し4"])
+      && JSON.stringify(five.items) === JSON.stringify(["1. 概要", "1.1 目的", "1.1.1 前提", "1.1.1.1 見出し4", "見出し5"]) && five.height <= 31 && five.fits;
     await placeHeading(fresh, editorHeading("h2b"), toolbarBottom, 4);
     await settle(fresh);
     const next = await bar(fresh, BAR, ITEM);
@@ -101,7 +107,7 @@ export default async function headingPathSuite({ context }) {
     await placeHeading(fresh, editorHeading("h1b"), toolbarBottom, 4);
     await settle(fresh);
     result.headingPathResetsAtHeading1 = JSON.stringify((await bar(fresh, BAR, ITEM)).items) === JSON.stringify(["2. 制御の方式"]);
-    result.headingPathEvidence = { deep, partly, four, next, toolbarBottom, textLeft };
+    result.headingPathEvidence = { deep, partly, four, five, next, toolbarBottom, textLeft };
     await placeHeading(fresh, editorHeading("h3a"), toolbarBottom, 200);
     await settle(fresh);
     await fresh.locator(ITEM, { hasText: "1.1 目的" }).click();
@@ -178,7 +184,10 @@ export default async function headingPathSuite({ context }) {
       result.savedHeadingPathShowsLevels = savedHidden && savedDeep.top === 0
         && JSON.stringify(savedDeep.items) === JSON.stringify(["1. 概要", "1.1 目的", "1.1.1 前提"])
         && Math.abs(savedDeep.firstLeft - savedTextLeft) <= 3;
-      await placeHeading(view, "#block-h4a", 0, 4);
+      await placeHeading(view, "#block-h5a", 0, 4);
+      await settle(view);
+      const savedFive = await bar(view, SBAR, SITEM);
+      result.savedHeadingPathShowsHeading4And5 = JSON.stringify(savedFive.items) === JSON.stringify(["1. 概要", "1.1 目的", "1.1.1 前提", "1.1.1.1 見出し4", "見出し5"]);
       await placeHeading(view, "#block-h2b", 0, 4);
       await settle(view);
       const savedNext = await bar(view, SBAR, SITEM);
@@ -207,13 +216,83 @@ export default async function headingPathSuite({ context }) {
       await view.close();
     }
     result.savedHeadingPathOnlyWithHeadings = await fresh.evaluate(() => {
-      const plain = window.SingleHtmlFormat.buildPortableHtml({ pages: [{ id: "Q", title: "見出しなし", blocks: [{ id: "x", type: "paragraph", text: "本文" }, { id: "y", type: "heading4", text: "見出し4だけ" }] }], fonts: [], attachments: [] });
+      const plain = window.SingleHtmlFormat.buildPortableHtml({ pages: [{ id: "Q", title: "見出しなし", blocks: [{ id: "x", type: "paragraph", text: "本文" }, { id: "y", type: "toggle", text: "ふつうのトグル" }] }], fonts: [], attachments: [] });
       const withHeading = window.SingleHtmlFormat.buildPortableHtml({ pages: [{ id: "Q", title: "見出しあり", blocks: [{ id: "x", type: "toggleHeading2", text: "トグル見出し2" }] }], fonts: [], attachments: [] });
-      return !plain.includes("doc-heading-path") && withHeading.includes("doc-heading-path");
+      const withHeading5 = window.SingleHtmlFormat.buildPortableHtml({ pages: [{ id: "Q", title: "見出し5だけ", blocks: [{ id: "x", type: "heading5", text: "見出し5" }] }], fonts: [], attachments: [] });
+      return !plain.includes("doc-heading-path") && withHeading.includes("doc-heading-path") && withHeading5.includes("doc-heading-path");
     });
+    Object.assign(result, await foldFromPath(context, fresh));
   } finally {
     await fresh.evaluate((key) => localStorage.removeItem(key), KEY).catch(() => {});
     await fresh.close();
+  }
+  return result;
+}
+
+// ---- 帯からトグル見出しを閉じる(Issue #363) ----
+// 閉じるのは名前の前の ▼ だけで、名前を押したときは今までどおり戻るだけ。閉じたら、閉じた見出しへ戻す。
+async function foldFromPath(context, fresh) {
+  const result = {};
+  const filler = (prefix, n) => Array.from({ length: n }, (_, i) => ({ id: prefix + i, type: "paragraph", text: prefix + " の本文 " + (i + 1) }));
+  const doc = { pages: [{ id: "F", title: "トグルの帯", blocks: [
+    { id: "fh1", type: "heading1", text: "ふつうの見出し1" }, ...filler("p", 3),
+    { id: "ft2", type: "toggleHeading2", text: "トグル見出し2", children: [...filler("q", 4),
+      { id: "ft3", type: "toggleHeading3", text: "閉じたトグル見出し3", open: false, children: filler("r", 3) },
+      ...filler("s", 4),
+      { id: "fh3", type: "heading3", text: "中の見出し3" }, ...filler("t", 40)] },
+    { id: "fh1b", type: "heading1", text: "あとの見出し1" }, ...filler("u", 60),
+  ] }], fonts: [], attachments: [] };
+  const html = await fresh.evaluate((d) => window.SingleHtmlFormat.buildPortableHtml(d), doc);
+  const path = join(OUT, "heading-path-fold.html");
+  await writeFile(path, html, "utf8");
+  const items = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s + " button")].map((b) => (b.classList.contains("doc-heading-path-fold") ? "▼" : "") + b.textContent), sel);
+  const place = (page, sel, top) => page.evaluate(([s, t]) => { const h = document.querySelector(s); scrollTo(0, scrollY + h.getBoundingClientRect().bottom - (t + 30) + 200); }, [sel, top]);
+
+  const chooser = fresh.waitForEvent("filechooser");
+  await openMenu(fresh, "file");
+  await fresh.locator("#menu-open-document").click();
+  await (await chooser).setFiles(path);
+  await fresh.waitForSelector('#blocks .block[data-id="t20"]');
+  await fresh.evaluate(() => { document.activeElement?.blur(); getSelection().removeAllRanges(); });
+  const toolbarBottom = await fresh.evaluate(() => Math.round(document.querySelector(".toolbar").getBoundingClientRect().bottom));
+  const row = (id) => '#blocks .block[data-id="' + id + '"]';
+  const openOf = (id) => fresh.evaluate((s) => document.querySelector(s + " > .toggle-caret")?.getAttribute("aria-expanded"), row(id));
+  await place(fresh, row("fh3") + " .block-content", toolbarBottom);
+  await fresh.waitForTimeout(150);
+  const before = await items(fresh, "#heading-path");
+  // 閉じたトグル見出し3は道筋に載らない(兄弟の見出し3に入れ替わる)。▼ はトグル見出しにだけ付く。
+  result.headingPathFoldOnlyOnToggle = JSON.stringify(before) === JSON.stringify(["ふつうの見出し1", "▼", "トグル見出し2", "中の見出し3"]);
+  await fresh.locator("#heading-path button", { hasText: "トグル見出し2" }).click();
+  await fresh.waitForTimeout(150);
+  result.headingPathNameStillOnlyJumps = (await openOf("ft2")) === "true";
+  await place(fresh, row("fh3") + " .block-content", toolbarBottom);
+  await fresh.waitForTimeout(150);
+  await fresh.locator("#heading-path .doc-heading-path-fold").click();
+  await fresh.waitForTimeout(200);
+  const after = await fresh.evaluate(([s, tb]) => ({ top: Math.round(document.querySelector(s).getBoundingClientRect().top), tb, title: document.title, inner: !!document.querySelector('#blocks .block[data-id="t5"]')?.getClientRects().length }), [row("ft2"), toolbarBottom]);
+  result.headingPathFoldClosesToggle = (await openOf("ft2")) === "false" && !after.inner && after.title.startsWith("●");
+  result.headingPathFoldReturnsToHeading = after.top >= toolbarBottom + 30 && after.top <= toolbarBottom + 80;
+  await fresh.keyboard.press("Control+z");
+  await fresh.waitForTimeout(200);
+  result.headingPathFoldUndo = (await openOf("ft2")) === "true";
+  result.headingPathFoldEvidence = { before, after };
+
+  const view = await context.newPage();
+  await view.setViewportSize({ width: 1100, height: 700 });
+  try {
+    await view.goto(pathToFileURL(path).href);
+    await view.waitForTimeout(300);
+    await place(view, "#block-fh3", 0);
+    await view.waitForTimeout(150);
+    const savedBefore = await items(view, ".doc-heading-path");
+    await view.locator(".doc-heading-path .doc-heading-path-fold").click();
+    await view.waitForTimeout(200);
+    const savedAfter = await view.evaluate(() => ({ open: document.querySelector("#block-ft2").closest("details").open, top: Math.round(document.querySelector("#block-ft2").getBoundingClientRect().top) }));
+    result.savedHeadingPathFold = JSON.stringify(savedBefore) === JSON.stringify(["ふつうの見出し1", "▼", "トグル見出し2", "中の見出し3"])
+      && savedAfter.open === false && savedAfter.top >= 30 && savedAfter.top <= 80;
+    result.savedHeadingPathFoldEvidence = { savedBefore, savedAfter };
+  } finally {
+    await view.close();
   }
   return result;
 }

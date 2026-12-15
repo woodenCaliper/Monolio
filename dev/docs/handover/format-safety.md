@@ -130,7 +130,7 @@
   (`derivedOfBlock`。足さないと、AI だけがその値を知らない)。derived を読み込みに使わないこと(中身の正は rows・text など。derived を正にすると、
   写しが2つになり、ずれたときにどちらが正か分からなくなる)。
 - 先頭の注釈は英語で、構成の事実だけ(ユーザー決定。「AI の方へ」のような宛先は書かない)。文面は `PORTABLE_LAYOUT_NOTE`。
-  **読み方・直し方の決まりはファイルに書かない**。公開する案内(`docs/format/index.md` → `https://woodencaliper.github.io/Monolio/format/`)への
+  **読み方・直し方の決まりはファイルに書かない**。公開する案内(いちばん上の `../docs/format/index.md` → `https://woodencaliper.github.io/Monolio/format/`)への
   リンク1行だけを置く(ユーザー決定 2026-10-23「ドキュメントはあくまで出力の結果であって指示書ではない」「指示がアップデートされても対応できる」)。
   この URL は保存したファイルすべてに残るので、変えないこと(リポジトリ名・Pages の場所を変えるなら、転送を用意する)。リンクを読めない AI の
   ために、構成の事実(中身は JSON だけ・後ろは写しで Monolio は読まない)だけは注釈に残す。
@@ -232,7 +232,7 @@ document-format.js の境目の関数に集めた。**新しく manifest を読�
   - テストがページの中で 1.0 の JSON を手で細工して開くもの: appearanceSuite(19 アイコン・カバーの無害化)・moveTrashSuite(13 ゴミ箱の無害化)・
     importSanitizeSuite(壊れた値)。古い形式の HTML を手で組むもの: pagesSuite・pageNavSuite(0.7・0.8.0 の互換)。
   - 保存HTMLのランタイム(`portableRuntime`): `#document-manifest` の `fonts` と `#document-attachments` の添付を読む(ファイルの中で動くので fmt を呼べない)。
-  - 保存HTMLの先頭の AI 向けの注釈(`portableLayoutNote`。`derived` の説明)と docs/format/index.md(AI 向けの案内。例のコードが manifest を直に読み書きする。
+  - 保存HTMLの先頭の AI 向けの注釈(`portableLayoutNote`。`derived` の説明)と ../docs/format/index.md(AI 向けの案内。例のコードが manifest を直に読み書きする。
     aiGuideSuite が動かす)。
   - 提案(`suggestions`)とゴミ箱(`trash`)は、エディタの中の形をそのまま manifest に書いている(今は同じ形)。2.0 で形を変えるときは `manifestOf`・
     `documentOf` で変換する(app.js の提案の作り方は中の形のまま)。
@@ -348,7 +348,7 @@ document-format.js の境目の関数に集めた。**新しく manifest を読�
 ### 4.64 機能見本の文書は 2.0 の JSON(v308。PR7。docs/format-2.0-design.md §8・§9)
 
 - **文書は `sample/sample-doc.mjs`**(2.0 の JSON。`PAGES`・`TRASH`・`SETTINGS`・`SUGGESTIONS`)。`sample/build-sample.mjs` は添付の中身(画像・CSV・動画・PDF・音声)を作り、manifest に合わせて
-  `fmt.documentOf` に通し、アプリで開いて保存する(アプリの保存と同じ道)。**機能を足したら sample-doc.mjs にその機能の例を足す**(CLAUDE.md「機能見本」。ここにはコードから読めない説明だけ)。
+  `fmt.documentOf` に通し、アプリで開いて保存する(アプリの保存と同じ道)。**機能を足したら sample-doc.mjs にその機能の例を足す**(スキル monolio-docs-build。ここにはコードから読めない説明だけ)。
 - **英語の表(`sample-strings.mjs`)は、文書の文字列ごと**: ブロックの text(文字列)・書式のある文の**区切りの文字**・表のセル・コード・題名・キャプション・添付の名前を、1つずつ表で置き換える。
   句読点だけの区切り(「、」「。」)も数える(`isJa` は U+3000 から)。**同じ文字の区切りは、どの文でも同じ訳になる**(「 を参照。」のように、文によって訳したい形が違うときは、日本語の区切りの文字を変えるか、
   訳を共通の形にする)。部品(参照・日付・ページへのリンク)は文字を持たず、見える文字はアプリが作る(日付はいつも「2026年11月30日」の形。英語版の本文にも日本語の日付が出る。以前と同じ)。

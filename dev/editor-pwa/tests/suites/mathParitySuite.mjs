@@ -45,6 +45,8 @@ export default async function mathParitySuite({ context }) {
     await viewer.setViewportSize({ width: 1280, height: 900 });
     await viewer.goto(pathToFileURL(savedPath).href);
     await viewer.waitForSelector("main .doc-math");
+    // 標準の書体は、使う所が出たときに読み込む(Issue #387)。届く前の位置で比べない。
+    await Promise.all([fresh, viewer].map((page) => page.evaluate(() => document.fonts.ready)));
     await viewer.evaluate(() => document.querySelectorAll("main .doc-math").forEach((node, index) => { node.dataset.probe = "m" + (index + 1); }));
 
     const editorInner = await fresh.evaluate(() => ["m1", "m2", "m3"].map((id) => {

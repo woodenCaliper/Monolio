@@ -14,7 +14,7 @@
 - 同梱の Mermaid に elkjs(EPL-2.0。GPL v3 と組み合わせられない)が入っていない(npm の配布物を置き直すと赤)。第三者の表記は elkjs を載せず、取り除いたことを書く。作り直しのスクリプトの版が同梱の版と合う → `licenseBundledMermaidHasNoElkjs` `licenseNoticeSaysElkjsRemoved` `licenseMermaidBuildScriptMatchesBundle`
 - ELK の並べ方(`layout: elk`・`elk.stress`・`flowchart-elk`)を指定した図も、エラーにならずふつうの並べ方(dagre)と同じ絵で描かれる → `mermaidElkLayoutRendersWithoutError` `mermaidElkLayoutFallsBackToDagre`
 - アプリの中(File → ライセンス情報…)で要約と全文・第三者の表記を読める。画面に収まり、Esc で閉じる(1280px・800px) → `licenseInAppDialog1280` `licenseInAppDialog800`
-- 保存HTMLの先頭の注釈に本体のライセンスの表記。Mermaid の表記は図のある文書だけ → `licenseSavedHtmlNoteStatesGpl` `licenseSavedHtmlNoteCreditsMermaidOnlyWithDiagram`
+- 保存HTMLの先頭の注釈に、写した Monolio の部分は MIT-0(条件なし)で、文書の中身には及ばず、アプリ本体は GPL のままという表記。Mermaid の表記は図のある文書だけ → `licenseSavedHtmlNoteStatesMit0` `licenseSavedHtmlNoteCreditsMermaidOnlyWithDiagram`
 - 既知の制限: ELK の並べ方は使えない(v291 で elkjs を取り除いたため。dagre で描く)。emoji-data.js は出典が不明のため SPDX を付けていない。
   デスクトップ版(exe・Linux)の「ライセンス情報…」と同梱の確認は、この版では実機で確かめていない(ブラウザ版で確認。stage-frontend の出力は確認済み)。
 
@@ -71,3 +71,16 @@
 - 保存のたびに添付をハッシュし直さない・保存HTMLは添付を必要なときに読む・大文字の sha256 も出る・印刷の枠に添付の中身を入れない(#217・#219・#220) → attachHashSuite
 - Mermaid の図・二重の描き直し・グラフの描き直しが1回(#223〜#225) → redrawCountSuite
 - 検索の色付け・Undo の控えの大きさ・フォントの読み直しと残り(#226〜#228) → searchUndoFontSuite
+
+## 文字を描く層(Linux のデスクトップ版で文字が太く見えない。v371。Issue #384)
+- 本文・欄・メニューの文字が、焦点の有無・スクロールの有無で太さが変わらない・見出しが二重の太字に見えない(WebKitGTK。サブピクセルの設定の Ubuntu)。手での確かめ方は HANDOVER §4.90
+- sticky・fixed の部品は z-index が正 → `stickiesPaintAboveBodyInEditor` `stickiesPaintAboveBodyInSavedHtml`
+- スクロールする箱の中の文字の下に、箱の内側の不透明な背景がある → `scrolledTextHasOpaqueBackdropInEditor` `scrolledTextHasOpaqueBackdropInSavedHtml`
+- 本文を包む箱で、位置の指定と切り抜きを重ねない → `bodyTextHasNoClippingPositionedBoxInEditor` `bodyTextHasNoClippingPositionedBoxInSavedHtml`
+- (いずれも textPaintLayerSuite。エディタは欄・メニューを開いた状態と 800px、作図の画面(開いた・設定欄・道具のメニュー・図形の文字を直す・800px の帯に入らない書式・あふれたコードの誤り。`textPaintLayerDiagramEditorChecked`)、保存HTMLは同梱の見本・保存し直した見本・ページの多い文書を 1280/800px)
+- index.html・tabs.html が読むファイルが、SW とデスクトップ版の同梱の両方にあり、2つの一覧が同じ → `loadedFilesAreShipped`(appSplitSuite)
+
+## 最近使ったファイル(v429。Issue #380)
+- デスクトップ版では、ファイル メニューの「最近使ったファイル ›」に乗せると右に一覧が出て(→ で入り ← で戻る)、押すと開く。見つからないファイルは知らせを出して開かない。「一覧を消す」で消える。ブラウザ版では出さない
+  → `recentMenuListsFiles` `recentItemOpensDocument` `recentMissingFileWarns` `recentClearEmptiesMenu` `recentMenuHiddenInBrowser` `recentSubmenuKeys`(recentFilesSuite。Rust の側はコマンドを模す)
+- Rust の側(一覧に入る・再起動しても残る・一覧に無い場所は開かない)は exe で確かめる(HANDOVER §4.91)

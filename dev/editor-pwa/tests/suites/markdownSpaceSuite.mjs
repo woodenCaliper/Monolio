@@ -45,6 +45,7 @@ export default async function markdownSpaceSuite({ context }) {
       ["*", "type-bullet"],
       ["1.", "type-numbered"],
       [">", "type-quote"],
+      [">>", "type-toggle"],
       ["[]", "type-todo"],
     ];
     const fired = [];

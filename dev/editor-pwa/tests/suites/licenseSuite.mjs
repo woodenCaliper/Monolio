@@ -61,6 +61,11 @@ export default async function licenseSuite({ context }) {
     && stage.includes('"legal/DESKTOP_THIRD_PARTY_NOTICES.txt"') && stage.includes("src-tauri");
   const bundledVersion = /\{version:"(\d+\.\d+\.\d+)"\},\w+=\w+\(\(\)=>\w+\.version/.exec(mermaid)?.[1] ?? "";
   result.licenseNoticeMatchesBundledMermaid = bundledVersion !== "" && notices.includes("Mermaid " + bundledVersion) && readme.includes("Mermaid " + bundledVersion);
+  // 標準の書体(OFL)と、切り出しに使う HarfBuzz(MIT)の表記と全文(Issue #387)。書体の OFL の文はアプリにも同梱する(fonts/OFL-*.txt)。
+  const fontFiles = (await readdir(resolve("editor-pwa/fonts"))).sort();
+  result.licenseNoticeListsStandardFonts = ["Noto Sans JP", "Noto Serif JP", "Noto Sans Mono CJK JP", "STIX Two Math", "Noto Color Emoji", "SIL Open Font License", "harfbuzzjs", "HarfBuzz"]
+    .every((name) => notices.includes(name)) && fontFiles.filter((name) => /\.(ttf|otf)$/.test(name)).length === 5 && fontFiles.filter((name) => /^OFL-.*\.txt$/.test(name)).length === 5
+    && worker.includes('"./vendor/harfbuzz/LICENSE"') && worker.includes('"./vendor/harfbuzz/COPYING-harfbuzz"');
   result.licenseNoticeListsBundledParts = ["dompurify", "lodash-es", "d3-shape", "katex", "chevrotain"].every((name) => notices.includes(name + " "))
     && notices.includes("Apache License") && notices.includes("Material Symbols");
   // 同梱の Mermaid に elkjs(EPL-2.0。GPL を第二ライセンスに指定していないので GPL v3 と組み合わせられない)が入っていない。
@@ -140,8 +145,10 @@ export default async function licenseSuite({ context }) {
       const head = (html) => html.slice(0, html.indexOf("-->") + 3);
       return { plain: head(plain), diagram: head(diagram), plainParsed: fmt.flatDocumentOf(fmt.parsePortableHtml(plain)).pages[0].blocks[0].text };
     });
-    result.licenseSavedHtmlNoteStatesGpl = notes.plain.includes("GPL-3.0-or-later") && notes.plain.includes("Copyright (C) woodenCaliper")
-      && notes.plain.includes("not covered by that license") && notes.plain.includes("https://github.com/woodenCaliper/Monolio")
+    // 保存 HTML に写す Monolio の部分は MIT-0(条件なし)。文書の中身には及ばないこと、アプリ本体は GPL のままであることも書く(ユーザー決定 2026-12-13)。
+    result.licenseSavedHtmlNoteStatesMit0 = notes.plain.includes("licensed under MIT-0") && notes.plain.includes("Copyright (C) woodenCaliper")
+      && notes.plain.includes("not covered by that license") && notes.plain.includes("The Monolio app itself is GPL-3.0-or-later")
+      && notes.plain.includes("https://github.com/woodenCaliper/Monolio")
       && notes.plain.startsWith("<!doctype html>\n<!--") && !notes.plain.includes("Mermaid") && notes.plainParsed === "本文";
     result.licenseSavedHtmlNoteCreditsMermaidOnlyWithDiagram = notes.diagram.includes("Mermaid (MIT License") && notes.diagram.includes("Knut Sveidqvist");
     result.licenseNoPageErrors = errors.length === 0;

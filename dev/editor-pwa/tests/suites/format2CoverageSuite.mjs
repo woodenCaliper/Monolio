@@ -113,7 +113,7 @@ export async function buildCoverageDocument(page, fontBytes, font = { family: FO
       "<s>取消</s>", "<strike>取消2</strike>", "<del>取消3</del>",
       '<span style="color: ' + red.text + ';">赤</span>', '<span style="color: #12ab34;">自由な緑</span>',
       '<span style="background-color: ' + yellow.background + ';">黄の地</span>', '<span style="background-color: #d9c8f5;">自由な地</span>',
-      '<span style="color: #0b6bcb; background-color: #fde8e5; font-size: 20px;">青・赤の地・20px</span>',
+      '<span style="color: #0b6bcb; background-color: #fde8e5; font-size: 20px;">青・赤の地・20px</span>', '<span style="font-weight: 300;">W3 の細字</span>',
       '<span style="font-family: ' + fmt.DOCUMENT_FONT_STACKS.serif.replaceAll('"', "&quot;") + ';">明朝</span>',
       '<span style="font-family: ' + fmt.DOCUMENT_FONT_STACKS.mono.replaceAll('"', "&quot;") + ';">等幅</span>',
       '<font face="' + family + '">埋め込み書体</font>', '<font color="#7651a8">font の色</font>',
@@ -130,6 +130,8 @@ export async function buildCoverageDocument(page, fontBytes, font = { family: FO
       '<span style="color: #c13f2f;"><span class="figure-ref" data-ref="ch1">図1</span></span>',
       '<b><code class="inline-code" data-code="bold()">bold()</code></b>',
       '<a href="https://example.com/c"><code class="inline-code" data-code="link()">link()</code><span class="inline-math" data-tex="y"></span></a>',
+      // コメントの印(保存形式 2.5)。重なり・書式の中。
+      '<span class="comment-mark" data-comment="cm-a">コメント<b>付き</b></span>', '<span class="comment-mark" data-comment="cm-a cm-b">重なり</span>',
     ].join("と");
     const cell = (text, extra = {}) => ({ text, colSpan: 1, rowSpan: 1, ...extra });
     const table = {
@@ -238,7 +240,7 @@ export async function buildCoverageDocument(page, fontBytes, font = { family: FO
       ],
       fonts: [{ id: "font-cover", family, attachmentId: "att-font" }],
       attachments: [image, file, pdf, font, mesh],
-      settings: { headingNumbers: true, fontStyle: "serif", smallText: true },
+      settings: { headingNumbers: true, fontStyle: "serif", smallText: true, fontEmbed: "full" },
       suggestions: [
         {
           id: "sg1", author: { name: "AI", kind: "ai" }, title: "網羅の提案", reason: "全部の op", createdAt: "2026-10-28",

@@ -84,14 +84,22 @@
   let fontValue = "";
   const sizeInput = document.querySelector("#format-size");
   const sizeMenu = document.querySelector("#format-size-menu");
+  const weightButton = document.querySelector("#format-weight");
+  const weightMenu = document.querySelector("#format-weight-menu");
   const sizeDecrement = document.querySelector("#format-size-decrement");
   const sizeIncrement = document.querySelector("#format-size-increment");
-  const fontInput = document.querySelector("#font-input");
   const attachToolbarButton = document.querySelector("#attach-files-toolbar");
   const attachmentSummary = document.querySelector("#attachment-summary");
   const formatToolbar = document.querySelector(".format-toolbar");
   const imageLightbox = document.querySelector("#image-lightbox");
   const imageLightboxImage = document.querySelector("#image-lightbox-image");
+  // 「図として編集する」は文書を書き換える操作なので、保存HTMLとも使う倍率の帯(zoomToolbarHtml)には入れず、左上に別の帯として足す(帯の見た目は保存HTMLとそろえたままにする)。
+  const imageLightboxEdit = Object.assign(document.createElement("div"), { className: "doc-zoom-bar image-lightbox-edit-bar", hidden: true });
+  const imageLightboxEditButton = Object.assign(document.createElement("button"), { type: "button", className: "doc-zoom-tool doc-zoom-text image-lightbox-edit", textContent: "図として編集する", title: "トリミング・回転・ぼかし・図形や文字の書き込み" });
+  imageLightboxEdit.append(imageLightboxEditButton);
+  // 倍率の帯と閉じるの間に置く(Tab は倍率の帯から、Shift+Tab は閉じるから始まる順のまま)。
+  imageLightbox.insertBefore(imageLightboxEdit, document.querySelector("#image-lightbox-close"));
+  imageLightboxEditButton.addEventListener("click", () => { if (imageLightboxBlockId) editImageAsDiagram(imageLightboxBlockId); });
   const imageLightboxClose = document.querySelector("#image-lightbox-close");
   const imageLightboxSvg = document.querySelector("#image-lightbox-svg");
   const imageLightboxZoomIn = document.querySelector("#image-lightbox-zoom-in");
@@ -112,6 +120,8 @@
     },
   });
   let diagramEditorOpen = false;
+  let diagramEditorHandle = null;
+  let diagramImagesListOpen = false;
   const lightboxIsOpen = () => !imageLightbox.hidden || pdfViewer.isOpen() || diagramEditorOpen;
   const searchBarEl = document.querySelector("#search-bar");
   const searchInputEl = document.querySelector("#search-input");
@@ -261,6 +271,8 @@
   let pendingAttachmentPlacement = null;
   let imageResize = null;
   let imageLightboxReturnFocus = null;
+  // 拡大表示している画像のブロック(「図として編集する」の行き先)。本文の画像のブロックから開いたときだけ。
+  let imageLightboxBlockId = null;
   let imageViewer = null;
   const attachmentPreviewUrls = new Map();
   let doc = starterDocument();
@@ -310,6 +322,9 @@
   let guidePaneEl = null;
   let suggestToggleEl = null;
   let suggestPaneOpen = false;
+  // コメントの画面(comments.js)。作るのは MARK_SELECTOR の後だが、右の窓の出し分けは起動の途中から呼ばれるので、ここで名前だけ置く。
+  let commentsUi = null;
+  let suggestModeUi = null;
   let suggestPopupEl = null;
   let suggestPopupTimer = 0;
   let suggestRangeBarEl = null;
@@ -693,6 +708,7 @@
 
   // ---- 決める ----
   function decideSuggestionLeaves(leaves, verdict) {
+    suggestModeUi?.flush();
     const targets = leaves.filter(({ suggestion, change }) => suggestion.status !== "done" && !change.result);
     if (!targets.length) return;
     const lockedPages = new Set();
@@ -769,6 +785,8 @@
     });
     render();
     markDirty();
+    // 採用は書き換えではないので、提案モードの基準を採用後の本文にする。
+    suggestModeUi?.rebase();
     const parts = [];
     if (accepted) parts.push("採用 " + accepted + " か所");
     if (rejected) parts.push("戻す " + rejected + " か所");
@@ -934,10 +952,18 @@
     const suggestOpen = Boolean(suggestPaneEl && !suggestPaneEl.hidden);
     const checkOpen = Boolean(checkPaneEl && !checkPaneEl.hidden);
     const guideOpen = Boolean(guidePaneEl && !guidePaneEl.hidden);
+    const commentOpen = Boolean(commentsUi?.isPaneOpen());
     appEl.classList.toggle("suggest-pane-reserved", suggestOpen && wide);
+    appEl.classList.toggle("comment-pane-reserved", commentOpen && wide);
     appEl.classList.toggle("check-pane-reserved", checkOpen && wide);
     appEl.classList.toggle("guide-pane-reserved", guideOpen && wide);
-    document.documentElement.classList.toggle("side-pane-below", (suggestOpen || checkOpen || guideOpen) && !wide);
+    document.documentElement.classList.toggle("side-pane-below", (suggestOpen || checkOpen || guideOpen || commentOpen) && !wide);
+    // 下に出す狭い画面では、幅を変える意味が無い。
+    const resizer = ensureSidePaneResizer();
+    resizer.hidden = !((suggestOpen || checkOpen || guideOpen || commentOpen) && wide);
+    // 欄と同じ重なりなので、開いている欄のすぐ後ろに置いて上に出す(欄はあとから作られることがある)。
+    const openPane = document.querySelector(".suggest-pane:not([hidden])");
+    if (!resizer.hidden && openPane && openPane.nextElementSibling !== resizer) openPane.after(resizer);
     placeTableToolbar();
   }
   window.addEventListener("resize", syncSidePaneLayout);
@@ -959,6 +985,49 @@
       if (searchBar) belowToolbarObserver.observe(searchBar);
     }
     placeBelowToolbar();
+  }
+
+  // ---- 右の欄(提案・コメント・文書チェック・操作ガイド)の幅 ----
+  // 4つは同じ場所に出るので、幅も1つ(どれで変えても同じ)。幅はこの画面の好みなので、文書には入れず localStorage に覚える。
+  // 境目は欄の中に置かない(欄はスクロールするので、中に置くと一緒に流れる)。
+  const SIDE_PANE_WIDTH_KEY = "monolio-side-pane-width";
+  const clampSidePaneWidth = fmt.paneWidthClamp({ initial: 320, min: 240, max: 720, ratio: 0.5 });
+  let sidePaneResizerEl = null;
+  function ensureSidePaneResizer() {
+    if (sidePaneResizerEl) return sidePaneResizerEl;
+    sidePaneResizerEl = paneResizerElement("side-pane-resizer", "右の欄の幅");
+    sidePaneResizerEl.hidden = true;
+    document.body.append(sidePaneResizerEl);
+    keepBelowToolbar(sidePaneResizerEl);
+    let saved = NaN;
+    try { saved = Number(localStorage.getItem(SIDE_PANE_WIDTH_KEY)); } catch { /* 既定の幅で始める */ }
+    fmt.attachPaneResizer(sidePaneResizerEl, {
+      side: "right", target: document.documentElement, cssVar: "--side-pane-width", clamp: clampSidePaneWidth, resizingClass: "pane-resizing",
+      width: Number.isFinite(saved) && saved > 0 ? saved : undefined,
+      onChange: () => placeTableToolbar(),
+      onCommit: (width) => rememberPaneWidth(SIDE_PANE_WIDTH_KEY, width, clampSidePaneWidth().defaultWidth),
+    });
+    return sidePaneResizerEl;
+  }
+
+  function paneResizerElement(className, label) {
+    const el = document.createElement("div");
+    el.className = "pane-resizer " + className;
+    el.tabIndex = 0;
+    el.title = "ドラッグで幅を変える(ダブルクリックで元の幅)";
+    el.setAttribute("role", "separator");
+    el.setAttribute("aria-orientation", "vertical");
+    el.setAttribute("aria-label", label);
+    return el;
+  }
+
+  function rememberPaneWidth(key, width, defaultWidth) {
+    try {
+      if (width === defaultWidth) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(width));
+    } catch {
+      // 覚えられない環境(保存が禁止されているなど)では、この画面の間だけ効けばよい。
+    }
   }
 
   function ensureSuggestUi() {
@@ -1000,6 +1069,7 @@
     if (open) {
       closeCheckPane();
       closeGuidePane();
+      commentsUi?.closePane();
     }
     suggestPaneEl.hidden = !open;
     syncSidePaneLayout();
@@ -1187,6 +1257,7 @@
   async function runDocumentCheck() {
     ensureCheckUi();
     closeGuidePane();
+    commentsUi?.closePane();
     if (suggestPaneOpen) {
       suggestPaneOpen = false;
       renderSuggestPane();
@@ -1670,6 +1741,14 @@
       incoming.push(suggestion);
     });
     const { changes, notes } = externalContentChanges(before.pages, content.pages);
+    const commentNews = commentsUi.planExternal(external);
+    if (!incoming.length && !changes.length && commentNews.count) {
+      saveHistory();
+      commentNews.apply();
+      render();
+      setStatus("ファイルが外で書き換わりました。コメント " + commentNews.count + " 件を取り込みました" + (notes.length ? "。" + notes.join("。") : ""), "warn", { sticky: true });
+      return;
+    }
     if (!incoming.length && !changes.length) {
       if (notes.length) setStatus("ファイルが外で書き換わりました。" + notes.join("。") + "。", "warn", { sticky: true });
       return;
@@ -1712,10 +1791,11 @@
       });
     }
     doc.suggestions = [...suggestionList(), ...added];
+    commentNews.apply();
     // 足すブロックが使う添付は、外のファイルから持ってくる(保存の掃除でも、決めていない提案が使う添付は残る)。
     const have = new Set(doc.attachments.map((attachment) => attachment.id));
     const needed = new Set(added.flatMap((suggestion) => suggestion.changes)
-      .filter((change) => change.op === "insertBlock").flatMap((change) => [change.item, ...(change.descendants || [])].map((block) => block?.attachmentId)).filter(Boolean));
+      .filter((change) => change.op === "insertBlock").flatMap((change) => [change.item, ...(change.descendants || [])].flatMap(fmt.blockAttachmentIds)));
     (external.attachments || []).forEach((attachment) => {
       if (needed.has(attachment.id) && !have.has(attachment.id)) doc.attachments.push(attachment);
     });
@@ -1724,6 +1804,7 @@
     if (changes.length) markDirty();
     const parts = [];
     if (incoming.length) parts.push("提案 " + incoming.length + " 件");
+    if (commentNews.count) parts.push("コメント " + commentNews.count + " 件");
     if (changes.length) parts.push("本文の書き換え " + changes.length + " か所");
     setStatus("ファイルが外で書き換わりました。" + parts.join("と") + "を、提案として取り込みました"
       + (changes.length ? "(本文は採用するまで変わりません。採用しなかった書き換えは、保存するとファイルから消えます)" : "")
@@ -1932,6 +2013,8 @@
     pagePositions.clear();
     documentSessionId = id();
     resetDocumentCheck();
+    commentsUi?.reset();
+    suggestModeUi?.reset();
     detachedAttachments.clear();
     // コードを開いているグラフも、前の文書のもの(開き直した同じファイルは id が一致する)。
     openChartSources.clear();
@@ -2693,8 +2776,10 @@
   let lastMouseDownPoint = null;
   // 直前の mousedown のクリック回数(pointerup の detail は 0 の環境があるため、こちらで見る。v206)。
   let lastMouseDownCount = 0;
-  const localFontFaces = new Map();
-  let localFontsLoaded = false;
+  // PC に入っている書体の名前(Issue #400)。読めていないうちは null。
+  let localFontFamilies = null;
+  // ブラウザ版の Local Font Access で読んだ書体の顔(名前 → 顔の一覧)。デスクトップ版は Rust が持つので使わない。
+  const localFontData = new Map();
   const LOAD_LOCAL_FONTS = "__doc-editor-load-local-fonts__";
   let pendingFontSelection = null;
   let imePendingFont = null;
@@ -2761,30 +2846,28 @@
   // 値はブロックの色(#162)と同じ一覧 fmt.COLOR_PALETTE から取る(規則 8)。
   const inlinePaletteEntry = (name) => fmt.COLOR_PALETTE.find((item) => item.name === name);
   const textColors = [
-    { name: "Black", value: "#202124" },
-    ...["red", "blue", "green", "gray", "brown", "orange", "yellow", "purple", "pink"]
+    { name: "Black", value: fmt.DEFAULT_TEXT_COLOR },
+    ...fmt.TEXT_COLOR_ORDER
       .map((name) => ({ name: inlinePaletteEntry(name).label, value: inlinePaletteEntry(name).text })),
   ];
 
   const backgroundColors = [
     { name: "White", value: "#ffffff" },
-    ...["gray", "red", "blue", "green", "brown", "orange", "yellow", "purple", "pink"]
+    ...fmt.BACKGROUND_COLOR_ORDER
       .map((name) => ({ name: inlinePaletteEntry(name).label, value: inlinePaletteEntry(name).background })),
   ];
 
   let sizeFieldValue = "";
-  // 書体は OS・環境の標準を使う(v122 で同梱フォントを撤去)。既定では何も埋め込まないので保存HTMLが軽く、エディタと保存HTMLが同じスタックを使うので**同じ環境なら
-  // 見た目が一致する**(ユーザーの主眼)。字形そのものは環境ごとに変わる＝これは撤回した P3「どこで開いても同じ字形」の代わりに受け入れた条件。
-  // 字形まで揃えたい文書は、フォントを添付して埋め込む(#font-input の既存機能)。
-  // 本文の書体の並びは document-style.js の --doc-font の1か所(エディタも保存HTMLも同じトークンを使う。Issue #201)。
+  // 標準の書体は同梱の Noto(Issue #387。保存 HTML には使っている字だけ埋め込むので、どの PC でも同じ字形)。
+  // 本文の書体の並びは document-style.js の SIZES の1か所(エディタも保存HTMLも同じトークンを使う。Issue #201)。
   const FONT_STACK_SERIF = fmt.DOCUMENT_FONT_STACKS.serif;
   const FONT_STACK_MONO = fmt.DOCUMENT_FONT_STACKS.mono;
   const fontSizes = [6, 7, 8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72, 96];
 
   const builtinFonts = [
-    { name: "Sans-serif (環境標準)", value: "" },
-    { name: "Serif (環境標準)", value: FONT_STACK_SERIF },
-    { name: "Monospace (環境標準)", value: FONT_STACK_MONO },
+    { name: "Sans-serif (Noto Sans JP)", value: "" },
+    { name: "Serif (Noto Serif JP)", value: FONT_STACK_SERIF },
+    { name: "Monospace (Noto Sans Mono CJK JP)", value: FONT_STACK_MONO },
   ];
 
   const commands = [
@@ -2936,7 +3019,7 @@
     historyCoalesce = { key: coalesceKey, time: now };
     const snapshot = snapshotDocument(undoStack.at(-1)?.snapshot);
     if (sameSnapshot(undoStack.at(-1)?.snapshot, snapshot)) return;
-    undoStack.push({ snapshot, caret: captureCaretState() });
+    undoStack.push({ snapshot, caret: captureCaretState(), suggestBase: suggestModeUi?.historyBase() });
     if (undoStack.length > 100) undoStack.shift();
     redoStack = [];
   }
@@ -3243,6 +3326,7 @@
     // ページを先に決めてから1回だけ描く(#224。以前はいまのページで描いた後、restoreCaretState がページを替えて
     // もう一度丸ごと描いていた。1回目は捨てていた)。
     switchToCaretPage(entry.caret);
+    suggestModeUi?.restoreHistoryBase(entry.suggestBase);
     render();
     restoreCaretState(entry.caret);
     // セルの範囲は残し、見えるように塗り直す(v247。Issue #117。描き直しで範囲の色だけが消え、見えない範囲が残って、続く Delete が
@@ -3285,7 +3369,7 @@
     historyCoalesce = { key: null, time: 0 };
     const entry = undoStack.pop();
     const current = snapshotDocument(entry.snapshot);
-    redoStack.push({ snapshot: current, caret: counterpartCaret(entry) });
+    redoStack.push({ snapshot: current, caret: counterpartCaret(entry), suggestBase: suggestModeUi?.historyBase() });
     restoreSnapshot(entry, current);
     return true;
   }
@@ -3299,7 +3383,7 @@
     historyCoalesce = { key: null, time: 0 };
     const entry = redoStack.pop();
     const current = snapshotDocument(entry.snapshot);
-    undoStack.push({ snapshot: current, caret: counterpartCaret(entry) });
+    undoStack.push({ snapshot: current, caret: counterpartCaret(entry), suggestBase: suggestModeUi?.historyBase() });
     restoreSnapshot(entry, current);
     return true;
   }
@@ -3427,7 +3511,8 @@
     document.body.classList.toggle("page-locked", locked);
     // 同じ値なら書かない(v225)。contenteditable を書くと、値が同じでもブラウザがその場でスタイルの計算を済ませる
     // (描き直しの途中で、まだ計算していない行の分まで待つ)。
-    const titleEditable = locked ? "false" : "true";
+    // 題名の書き換えは提案の変更で表せないので、提案モードの間は書けなくする。
+    const titleEditable = locked || suggestModeUi?.isOn() ? "false" : "true";
     if (titleEl.getAttribute("contenteditable") !== titleEditable) titleEl.contentEditable = titleEditable;
     if (locked) {
       blocksEl.querySelectorAll('[contenteditable="true"]').forEach((node) => { node.contentEditable = "false"; });
@@ -3978,13 +4063,13 @@
     });
   }
 
-  // 道筋に載せるブロックの行(見出し1〜3とトグル見出し1〜3)。本文の中の図(Mermaid の SVG)にも class="block" の
+  // 見出し4・5も載せる(Issue #363。v205 で「細かすぎる」と外したのは実装の判断で、ユーザーの指示ではなかった)。本文の中の図(Mermaid の SVG)にも class="block" の
   // 要素があるので、「.block」で拾ってはいけない(SVG の className は文字列でなく、例外で道筋が止まった。v205 で発見)。
-  const HEADING_PATH_ROWS = [1, 2, 3].flatMap((level) => [".block.type-heading" + level, ".block.type-toggleHeading" + level]).join(", ");
+  const HEADING_PATH_ROWS = [1, 2, 3, 4, 5].flatMap((level) => [".block.type-heading" + level, ".block.type-toggleHeading" + level]).join(", ");
 
   function headingPathLevel(row) {
     if (!(row instanceof HTMLElement)) return 0;
-    for (let level = 1; level <= 3; level += 1) {
+    for (let level = 1; level <= 5; level += 1) {
       if (row.classList.contains("type-heading" + level) || row.classList.contains("type-toggleHeading" + level)) return level;
     }
     return 0;
@@ -3999,7 +4084,7 @@
       headingPathRows = [...blocksEl.querySelectorAll(HEADING_PATH_ROWS)]
         .map((row) => {
           const content = row.querySelector(".block-content") || row;
-          return { row, level: headingPathLevel(row), content, box: content, shown: row };
+          return { row, level: headingPathLevel(row), content, box: content, shown: row, fold: row.querySelector(":scope > .toggle-caret")?.getAttribute("aria-expanded") === "true" };
         })
         .filter((item) => item.level);
     }
@@ -4042,11 +4127,23 @@
       const name = (item.content?.textContent || "").trim() || "無題の見出し";
       return item.content?.dataset.headingNumber ? item.content.dataset.headingNumber + " " + name : name;
     });
-    const key = path.map((item) => item.row.dataset.id).join("/") + "|" + JSON.stringify(names);
+    const key = path.map((item) => item.row.dataset.id + (item.fold ? "+" : "")).join("/") + "|" + JSON.stringify(names);
     headingPathEl.hidden = false;
     if (key === headingPathKey) return;
     headingPathKey = key;
-    fmt.fillHeadingPath(headingPathEl, path, names, (item) => scrollToHeadingRow(item.row.dataset.id), (button, item) => { button.dataset.id = item.row.dataset.id; });
+    fmt.fillHeadingPath(headingPathEl, path, names, (item) => scrollToHeadingRow(item.row.dataset.id), (button, item) => { button.dataset.id = item.row.dataset.id; }, foldHeadingFromPath, fmt.iconSvg("caret-down"));
+  }
+
+  // 閉じると中身が縮んで今の位置を見失うので、閉じた見出しへ戻す(Issue #363)。開け閉めは本文の三角と同じく Undo に載せる。
+  function foldHeadingFromPath(item) {
+    const id = item.row.dataset.id;
+    const block = findBlockAnywhere(id)?.block;
+    if (!block) return;
+    saveHistory();
+    block.open = false;
+    render();
+    markDirty();
+    scrollToHeadingRow(id);
   }
 
   // ---- 見出しに番号(v218。形式 0.8.8) ----
@@ -4121,7 +4218,7 @@
       const stack = fmt.documentFontStack(doc);
       titleEl.style.fontFamily = stack;
       blocksEl.style.fontFamily = stack;
-      builtinFonts[0].name = style === "default" ? "Sans-serif (環境標準)" : "文書の書体(" + (style === "serif" ? "明朝" : "等幅") + ")";
+      builtinFonts[0].name = style === "default" ? "Sans-serif (Noto Sans JP)" : "文書の書体(" + (style === "serif" ? "明朝" : "等幅") + ")";
     }
     docEl.classList.toggle("doc-text-small", fmt.smallTextOn(doc));
     document.querySelectorAll(".menu-font-style").forEach((button) => {
@@ -4157,12 +4254,7 @@
   const PAGE_TREE_WIDTH_KEY = "pagelith-page-tree-width";
   const PAGE_TREE_DEFAULT_WIDTH = fmt.clampPageTreeWidth().defaultWidth;
   function rememberPageTreeWidth(width) {
-    try {
-      if (width === PAGE_TREE_DEFAULT_WIDTH) localStorage.removeItem(PAGE_TREE_WIDTH_KEY);
-      else localStorage.setItem(PAGE_TREE_WIDTH_KEY, String(width));
-    } catch {
-      // 覚えられない環境(保存が禁止されているなど)では、この画面の間だけ効けばよい。
-    }
+    rememberPaneWidth(PAGE_TREE_WIDTH_KEY, width, PAGE_TREE_DEFAULT_WIDTH);
   }
 
   // ---- 本文の幅(v260) ----
@@ -4546,6 +4638,8 @@
     refreshCodeHighlights();
     scheduleHeadingPath();
     afterRenderSuggestions();
+    commentsUi?.render();
+    suggestModeUi?.afterRender();
     // ここまでの後処理(ロック・検索の塗り・図・グラフのペインの印)が行へ加えた変更は「描いた結果」の一部なので、
     // 次の描き直しで行を作り直す理由にしない(後処理は毎回すべての行へかけ直す)。
     rowMutations.takeRecords();
@@ -6973,6 +7067,9 @@
   function openImageLightbox(attachment, returnFocus) {
     closeImageLightbox(false);
     imageLightboxImage.hidden = false;
+    const fromBlock = returnFocus?.closest?.(".block.type-attachment");
+    imageLightboxBlockId = fromBlock && fmt.isImageAttachment(attachment) && !pageIsLocked() ? fromBlock.dataset.id : null;
+    imageLightboxEdit.hidden = !imageLightboxBlockId;
     // 行の画像と同じ URL(Issue #222。以前は開くたびに base64 からデコードし直して別の blob を作っていた)。閉じても捨てない。
     imageLightboxImage.src = attachmentPreviewUrl(attachment);
     imageLightboxImage.alt = attachment.name;
@@ -7022,6 +7119,8 @@
   function closeImageLightbox(restoreFocus = true) {
     pdfViewer.close(restoreFocus);
     if (imageLightbox.hidden) return;
+    imageLightboxBlockId = null;
+    imageLightboxEdit.hidden = true;
     imageViewer?.destroy();
     imageViewer = null;
     fmt.markZoomFigure(imageLightbox, null, null);
@@ -7090,7 +7189,7 @@
       "menu-find": () => openSearchBar(false),
       "menu-replace": () => openSearchBar(true),
       "attach-files": () => openAttachmentPicker(),
-      "embed-font": openFontPicker,
+      "menu-font-embedding": openFontEmbedPopover,
       "menu-heading-path": toggleHeadingPath,
       "menu-heading-numbers": toggleHeadingNumbers,
       "menu-font-default": () => setDocumentFontStyle("default"),
@@ -7122,16 +7221,139 @@
           panel.hidden = false;
           button.setAttribute("aria-expanded", "true");
           keepMenuPanelInView(panel);
+          if (panel.querySelector("#menu-recent")) refreshRecentMenu().catch(() => {});
         }
       });
     });
-    menubar.querySelectorAll(".menu-command").forEach((item) => {
+    setupRecentMenu();
+    menubar.querySelectorAll(".menu-command:not(.menu-sub-trigger)").forEach((item) => {
       item.addEventListener("pointerdown", (event) => event.preventDefault());
       item.addEventListener("click", () => {
         closeMenus();
         commandsById[item.id]?.();
       });
     });
+  }
+
+  // ---- 最近使ったファイル(Issue #380) ----
+  // デスクトップ版だけ(製品はデスクトップ版。ブラウザ版は作るための途中のもの。ユーザー指示 2026-12-13)。
+  // 一覧は Rust の側が覚え、一覧にあるファイルだけを開き直せる(画面のスクリプトから好きな場所のファイルを読ませない)。
+  // 「最近使ったファイル ›」に乗せるか押すと、右に一覧が出る(ユーザー指示 2026-12-13「マウスを乗せると右側にファイルの一覧が出る形で」)。
+  // ファイル メニューの欄はスクロールする箱なので、一覧は箱からはみ出して切れないよう、画面に固定して項目の右に置く。
+  // ツールバーは backdrop-filter を持つので、固定の位置はツールバーが基準になる。基準の位置を測って差し引く。
+  let recentMenu = null;
+  function setupRecentMenu() {
+    const holder = document.querySelector("#menu-recent");
+    if (!holder || !desktop) return;
+    holder.hidden = false;
+    const trigger = holder.querySelector("#menu-recent-button");
+    const sub = holder.querySelector("#menu-recent-panel");
+    let closeTimer = 0;
+    const items = () => [...sub.querySelectorAll("button:not(:disabled)")];
+    const place = () => {
+      sub.style.left = "0px";
+      sub.style.top = "0px";
+      const origin = sub.getBoundingClientRect();
+      const row = trigger.getBoundingClientRect();
+      const margin = 8;
+      let x = row.right + 4;
+      let y = row.top - 7;
+      if (x + origin.width > document.documentElement.clientWidth - margin) x = Math.max(margin, row.left - origin.width - 4);
+      if (y + origin.height > window.innerHeight - margin) y = Math.max(margin, window.innerHeight - margin - origin.height);
+      sub.style.left = x - origin.left + "px";
+      sub.style.top = y - origin.top + "px";
+    };
+    const open = (focusFirst) => {
+      clearTimeout(closeTimer);
+      if (sub.hidden) {
+        sub.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+        place();
+      }
+      if (focusFirst) items()[0]?.focus();
+    };
+    const close = () => {
+      clearTimeout(closeTimer);
+      sub.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    };
+    // 項目から一覧へ斜めに動かすと一瞬だけ外れるので、少し待ってから閉じる。
+    holder.addEventListener("pointerenter", () => open(false));
+    holder.addEventListener("pointerleave", () => { closeTimer = setTimeout(close, 250); });
+    trigger.addEventListener("click", () => (sub.hidden ? open(false) : close()));
+    trigger.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      open(true);
+    });
+    sub.addEventListener("keydown", (event) => {
+      const list = items();
+      const at = list.indexOf(document.activeElement);
+      if (event.key === "ArrowLeft" || event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        trigger.focus();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        list[(at + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length]?.focus();
+      }
+    });
+    recentMenu = { sub, close, place };
+  }
+
+  function recentMenuButton(className, label, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "menu-command " + className;
+    button.setAttribute("role", "menuitem");
+    button.textContent = label;
+    button.addEventListener("pointerdown", (event) => event.preventDefault());
+    button.addEventListener("click", () => {
+      closeMenus();
+      onClick();
+    });
+    return button;
+  }
+
+  async function refreshRecentMenu() {
+    if (!recentMenu) return;
+    const list = await desktop.invoke("recent_documents").catch(() => []);
+    const items = list.map((entry) => {
+      const item = recentMenuButton("menu-recent-item" + (entry.exists ? "" : " is-missing"), "", () => openRecentDocument(entry.path));
+      item.title = entry.exists ? entry.path : entry.path + "\n(見つかりません。押すと一覧から外します)";
+      const name = document.createElement("span");
+      name.className = "menu-recent-name";
+      name.textContent = entry.name + (entry.exists ? "" : "(見つかりません)");
+      const folder = document.createElement("span");
+      folder.className = "menu-recent-folder";
+      folder.textContent = entry.path.slice(0, Math.max(0, entry.path.length - entry.name.length)).replace(/[\\/]$/, "");
+      item.append(name, folder);
+      return item;
+    });
+    if (!items.length) {
+      const empty = recentMenuButton("menu-recent-empty", "最近使ったファイルはありません", () => {});
+      empty.disabled = true;
+      recentMenu.sub.replaceChildren(empty);
+    } else {
+      const separator = document.createElement("div");
+      separator.className = "menu-separator";
+      separator.setAttribute("role", "separator");
+      recentMenu.sub.replaceChildren(...items, separator, recentMenuButton("menu-recent-clear", "一覧を消す", () => desktop.invoke("clear_recent_documents").catch(() => {})));
+    }
+    if (!recentMenu.sub.hidden) recentMenu.place();
+  }
+
+  async function openRecentDocument(path) {
+    if (!(await confirmBeforeOpening("保存していない変更を捨てて、別のファイルを開きますか?"))) return;
+    try {
+      const opened = await desktop.invoke("open_recent_document", { path });
+      await adoptOpenedFile(fmt.parsePortableHtml(opened.contents), {
+        name: opened.name, path: opened.path, text: opened.contents, lastModified: opened.stamp ?? null,
+      });
+    } catch (error) {
+      setStatus(openErrorText(error), "warn");
+    }
   }
 
   // メニューの欄が画面の右へはみ出すなら、はみ出す分だけ左へずらす(左の端は越えない)。狭い画面(480px 以下)で View・Attach Files の欄の右端が切れていた(v252。Issue #107)。幅は CSS で画面の幅に収める。
@@ -7146,6 +7368,7 @@
   }
 
   function closeMenus() {
+    recentMenu?.close();
     menubar.querySelectorAll(".menu-panel").forEach((panel) => {
       panel.hidden = true;
     });
@@ -7165,39 +7388,63 @@
       attachmentSummary.replaceChildren(empty);
       return;
     }
-    attachmentSummary.replaceChildren(...shown.map((file) => {
-      const div = document.createElement("div");
-      div.className = "attachment-meta";
-      const label = document.createElement("span");
-      label.textContent = file.name + " / " + fmt.formatBytes(file.size);
-      div.append(label);
-      // 埋め込みフォントの行には削除ボタンを出す(v176 ユーザー指示)。
-      const font = (doc.fonts || []).find((item) => item.attachmentId === file.id);
-      if (font) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "attachment-remove";
-        remove.dataset.fontFamily = font.family;
-        remove.title = "埋め込みフォントを削除";
-        remove.setAttribute("aria-label", font.family + " の埋め込みを削除");
-        remove.innerHTML = fmt.iconSvg("trash");
-        remove.addEventListener("click", () => deleteEmbeddedFont(font.family));
-        div.append(remove);
-      }
-      return div;
-    }));
+    // 作図の中でだけ使う画像は、ほかの添付と並べず「作図の画像」の1つのまとまりに入れ、閉じておく(Issue #372)。
+    // ユーザー指示(2026-12-10)「他の添付と同じレベルで扱うと、数が多すぎてユーザーがとても見づらくなる。作図の画像はまとめて、トグルで閉じておきたい」。
+    const everyBlock = allBlocks();
+    const otherIds = new Set([
+      ...everyBlock.map((block) => block.attachmentId),
+      ...[...doc.pages, ...trashPages()].map((page) => fmt.pageCoverOf(page)?.attachmentId),
+      ...(doc.fonts || []).map((font) => font.attachmentId),
+    ].filter(Boolean));
+    const diagramIds = new Set(everyBlock.filter((block) => block.type === "diagram").flatMap(fmt.blockAttachmentIds));
+    const inDiagramOnly = (file) => diagramIds.has(file.id) && !otherIds.has(file.id);
+    const rows = shown.filter((file) => !inDiagramOnly(file)).map(attachmentRow);
+    const diagramFiles = shown.filter(inDiagramOnly);
+    if (diagramFiles.length) {
+      const group = document.createElement("details");
+      group.className = "attachment-group";
+      group.open = diagramImagesListOpen;
+      group.addEventListener("toggle", () => { diagramImagesListOpen = group.open; });
+      const summary = document.createElement("summary");
+      summary.textContent = "作図の画像 " + diagramFiles.length + " 個 / " + fmt.formatBytes(diagramFiles.reduce((sum, file) => sum + (Number(file.size) || 0), 0));
+      group.append(summary, ...diagramFiles.map(attachmentRow));
+      rows.push(group);
+    }
+    attachmentSummary.replaceChildren(...rows);
+  }
+
+  function attachmentRow(file) {
+    const div = document.createElement("div");
+    div.className = "attachment-meta";
+    const label = document.createElement("span");
+    label.textContent = file.name + " / " + fmt.formatBytes(file.size);
+    div.append(label);
+    // 埋め込みフォントの行には削除ボタンを出す(v176 ユーザー指示)。
+    const font = (doc.fonts || []).find((item) => item.attachmentId === file.id);
+    if (font) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "attachment-remove";
+      remove.dataset.fontFamily = font.family;
+      remove.title = "埋め込みフォントを削除";
+      remove.setAttribute("aria-label", font.family + " の埋め込みを削除");
+      remove.innerHTML = fmt.iconSvg("trash");
+      remove.addEventListener("click", () => deleteEmbeddedFont(font.family));
+      div.append(remove);
+    }
+    return div;
   }
 
   function trashOnlyAttachmentIds() {
     const trash = trashPages();
     if (!trash.length) return new Set();
     const live = new Set([
-      ...doc.pages.flatMap((page) => flatBlocksOf(page).map((block) => block.attachmentId)),
+      ...doc.pages.flatMap((page) => flatBlocksOf(page).flatMap(fmt.blockAttachmentIds)),
       ...doc.pages.map((page) => fmt.pageCoverOf(page)?.attachmentId),
       ...(doc.fonts || []).map((font) => font.attachmentId),
-      ...suggestionList().flatMap((suggestion) => suggestion.changes).flatMap((change) => [change.item, ...(change.descendants || [])].map((block) => block?.attachmentId)),
+      ...suggestionList().flatMap((suggestion) => suggestion.changes).flatMap((change) => [change.item, ...(change.descendants || [])].flatMap(fmt.blockAttachmentIds)),
     ].filter(Boolean));
-    return new Set(trash.flatMap((page) => [...flatBlocksOf(page).map((block) => block.attachmentId), fmt.pageCoverOf(page)?.attachmentId])
+    return new Set(trash.flatMap((page) => [...flatBlocksOf(page).flatMap(fmt.blockAttachmentIds), fmt.pageCoverOf(page)?.attachmentId])
       .filter((value) => value && !live.has(value)));
   }
 
@@ -7450,6 +7697,12 @@
     }
   }
   const USER_LINK_SELECTOR = ".block-content:not(.block-body) a[href]:not(.figure-ref)";
+  // コメントの付いた文字を押すと、そのコメントを見せる(カーソルは置いたまま。範囲を選んだときは選ぶほうを優先)。
+  blocksEl.addEventListener("click", (event) => {
+    const mark = event.target.closest?.(".comment-mark");
+    if (!mark || !blocksEl.contains(mark) || !getSelection()?.isCollapsed) return;
+    commentsUi.onMarkClick(mark);
+  });
   blocksEl.addEventListener("click", (event) => {
     const link = event.target.closest?.(USER_LINK_SELECTOR);
     if (!link || !(event.ctrlKey || event.metaKey)) return;
@@ -7566,6 +7819,82 @@
   // 提案の文字の差分(suggest-diff.js)は、文中の部品の選び方(MARK_SELECTOR)を渡すので、それより後で作る(先に作ると const の宣言前の参照で起動が止まる)。
   const { suggestHunks, applySuggestHunks } = window.SuggestDiff;
   const { applyHunksToInlineHtml } = window.SuggestDiff.create({ sanitizeInlineHtml, MARK_SELECTOR });
+
+  // ---- コメント(Issue #185。comments.js) ----
+  // 文中の部品の選び方(MARK_SELECTOR)を渡すので、それより後で作る。
+  commentsUi = window.DocumentComments.create({
+    getDoc: () => doc,
+    currentPage,
+    flatBlocksOf,
+    blocksEl,
+    docEl: document.querySelector(".doc"),
+    menubarEl: document.querySelector("#menubar"),
+    saveHistory: () => saveHistory(),
+    commit: () => {
+      render();
+      markDirty();
+      // コメントの印は本文の html に入るが、書き換えではないので、提案モードの基準に含める。
+      suggestModeUi?.rebase();
+    },
+    goToBlock,
+    setStatus,
+    pageIsLocked: () => pageIsLocked(),
+    editableOf: (blockId) => blocksEl.querySelector('.block-content[data-id="' + CSS.escape(blockId) + '"]'),
+    syncEditableBlock,
+    textOffsetIn,
+    pointFromTextOffset,
+    keepBelowToolbar,
+    syncSidePaneLayout,
+    closeOtherPanes: () => {
+      if (suggestPaneOpen) {
+        suggestPaneOpen = false;
+        renderSuggestPane();
+      }
+      closeCheckPane();
+      closeGuidePane();
+    },
+    newId: () => id(),
+    skipSelector: MARK_SELECTOR + ", " + INLINE_CHIP_SELECTOR,
+    otherPaneOpen: () => [suggestPaneEl, checkPaneEl, guidePaneEl].some((pane) => pane && !pane.hidden),
+    canMarkText: (blockId) => {
+      const block = currentBlocks().find((item) => item.id === blockId);
+      return Boolean(block) && block.type !== "table" && block.type !== "code" && !isPlainSourceType(block.type);
+    },
+  });
+
+  suggestModeUi = window.SuggestMode.create({
+    getDoc: () => doc,
+    blocksEl,
+    menubarEl: document.querySelector("#menubar"),
+    toolbarEl,
+    cloneDoc,
+    contentPages: suggestModeContentPages,
+    sameContent: (a, b) => stableJson(suggestModeKey(a)) === stableJson(suggestModeKey(b)),
+    dropHistoryOf: (base) => {
+      while (base && undoStack.length && undoStack.at(-1).suggestBase === base) undoStack.pop();
+    },
+    contentChanges: (before, after) => externalContentChanges(before, after),
+    saveHistory: () => saveHistory(),
+    structureReplaced,
+    render: () => render(),
+    markDirty,
+    setStatus,
+    newId: () => id(),
+    openSuggestPane: () => { suggestPaneOpen = true; },
+    afterToggle: () => applyPageLockUi(),
+  });
+
+  // 比べる用の平らな写し。トグルの開閉は見え方なので外す(残すと、開いたトグルの見出しを直したとき、文字の書き換えでなく「足して消す」になる)。
+  function suggestModeContentPages() {
+    return fileContentOf({ pages: doc.pages }).pages.map((page) => ({ ...page, blocks: page.blocks.map(({ open, ...block }) => block) }));
+  }
+
+  // 本文の html は、描くとき・キャレットが入ったときに形が変わる(数式の MathML など)ので、保存形式の形で比べる。
+  function suggestModeKey(block) {
+    const key = lockBlockKey(block);
+    // html の無いブロックは、開いたあとに文字から html を作ることがある(文中のコード・数式)ので、文字を保存形式の形として比べる。
+    return { ...key, html: key.html ? fmt.format2TextOfInlineHtml(key.html) : block.text ?? "" };
+  }
 
   let imeComposingChips = false;
 
@@ -8237,6 +8566,8 @@
       rule("\\d+\\.", "numbered"),
       rule("\\[\\]", "todo", { checked: false }),
       rule("\\[ \\]", "todo", { checked: false }),
+      // 「>>」はトグル(Issue #381。ユーザー決定 2026-12-13「Markdown に合わせて > は引用のまま、トグルは > を2回」。Notion は > がトグル)。
+      rule(">>", "toggle", { open: true }),
       rule(">", "quote"),
       { re: /^```([^\n]*)(?:\n([\s\S]*))?$/, type: "code" },
       // "$$" のブロック数式変換は仕様変更で廃止(ブロック数式は /math と＋メニューのみ)。
@@ -8279,6 +8610,7 @@
         stripLeadingMarker(block, text.length - (match[1] || "").length);
       }
       if (rule.type === "todo") block.checked = rule.checked;
+      if (rule.type === "toggle") block.open = rule.open;
       render();
       focusBlock(block.id);
       markDirty();
@@ -9669,6 +10001,11 @@
       type: "copy-block-link", icon: ic("link"), title: "Copy link to block", desc: "Paste it in text to jump here", ja: "ブロックへのリンクをコピー", jd: "本文に貼ると、ここへ移るリンクになる",
       group: "action", run: () => { closeBlockMenuAndFocusGrip(); copyBlockLink(block.id); },
     });
+    // ブロック全体へのコメント(Issue #185)。本文を変えないので、ロック中のページでも使える。
+    items.push({
+      type: "comment", icon: ic("comment"), title: "Comment", desc: "Add a comment to this block", ja: "コメント", jd: "このブロックにコメントを付ける",
+      group: "action", run: () => { closeBlockMenu(); suggestModeUi?.flush(); commentsUi.startForBlock(block.id); },
+    });
     items.push({
       type: "moveup", icon: ic("arrow-up"), title: "Move up", desc: "Move this block upward", ja: "上へ移動", jd: "このブロックを1つ上へ",
       group: "action", run: () => { closeBlockMenuAndFocusGrip(); moveBlock(block.id, -1); selectBlock(block.id); },
@@ -9693,6 +10030,13 @@
     // 添付の見せ方(v273。ユーザー指示「ただのファイルとして表示したいときもある」)。その場に見せられる画像・動画だけ。
     if (block.type === "attachment") {
       const attachment = doc.attachments.find((item) => item.id === block.attachmentId);
+      if (attachment && fmt.isImageAttachment(attachment) && block.attachmentView !== "file") {
+        items.push({
+          type: "edit-as-diagram", icon: ic("diagram"), title: "Edit as diagram", desc: "Crop, rotate, blur and draw on it",
+          ja: "図として編集する", jd: "トリミング・回転・ぼかし・図形や文字の書き込み",
+          group: "action", edits: true, run: () => { closeBlockMenu(); editImageAsDiagram(block.id); },
+        });
+      }
       const natural = fmt.attachmentView({ ...block, attachmentView: undefined }, attachment);
       const naturalLabel = natural === "video" ? { title: "Show as video", ja: "動画として表示" }
         : natural === "audio" ? { title: "Show as audio player", ja: "音声として表示" }
@@ -10464,6 +10808,8 @@
   async function showLicenseDoc(key) {
     if (!licensePopoverEl || !LICENSE_DOCS[key]) return;
     const output = licensePopoverEl.querySelector("#license-text");
+    // 文字を箱の直下に置かず、内側の要素で包む。スクロールする箱の直下の文字は、不透明な背景の上に置けない(Issue #384。style.css の同じ規則)。
+    const showText = (text) => output.replaceChildren(Object.assign(document.createElement("span"), { textContent: text }));
     licensePopoverEl.querySelectorAll(".license-tab").forEach((button) => {
       const on = button.dataset.licenseDoc === key;
       button.setAttribute("aria-selected", String(on));
@@ -10472,7 +10818,7 @@
     licensePopoverEl.dataset.licenseShown = key;
     output.scrollTop = 0;
     if (licenseTexts[key] === undefined) {
-      output.textContent = "読み込み中…";
+      showText("読み込み中…");
       try {
         const response = await fetch(LICENSE_DOCS[key]);
         licenseTexts[key] = response.ok ? await response.text() : null;
@@ -10482,7 +10828,7 @@
     }
     // 読み込みの間に別の見出しへ替わっていたら、その見出しの出番を取らない。
     if (licensePopoverEl.dataset.licenseShown !== key) return;
-    output.textContent = licenseTexts[key] ?? (key === "desktop" ? "デスクトップ版にだけ含まれる文書です(この版には含まれません)。" : "この文書を読み込めませんでした。");
+    showText(licenseTexts[key] ?? (key === "desktop" ? "デスクトップ版にだけ含まれる文書です(この版には含まれません)。" : "この文書を読み込めませんでした。"));
     licensePopoverEl.dataset.licenseLoaded = key;
   }
 
@@ -10658,6 +11004,7 @@
       renderSuggestPane();
     }
     closeCheckPane();
+    commentsUi?.closePane();
     guidePaneEl.hidden = false;
     syncSidePaneLayout();
     if (!guideLoaded) {
@@ -12458,7 +12805,7 @@
   const DIAGRAM_SAMPLE = [
     'box("a", "はじめ", x=0, y=0, shape="rounded", fill="teal")',
     'box("b", "つぎ", x=200, y=0, shape="rounded", fill="blue")',
-    'box("c", "おわり", x=200, y=110, shape="ellipse", fill="amber")',
+    'box("c", "おわり", x=200, y=110, shape="ellipse", fill="yellow")',
     'arrow("a", "b")',
     'arrow("b", "c", route="ortho", round=8)',
   ].join("\n");
@@ -12472,6 +12819,7 @@
   function decorateDiagramCanvas(body, block) {
     const canvas = body.querySelector(".doc-diagram-canvas");
     if (!canvas) return;
+    fillDiagramImages(canvas);
     canvas.tabIndex = 0;
     let pendingOpen = 0;
     canvas.addEventListener("click", (event) => {
@@ -12530,6 +12878,58 @@
     row.classList.toggle("has-error", diagramProblemsOf(block).length > 0);
   }
 
+  // 作図の画像(Issue #372)の絵は、描く関数が入れない(添付を知らない純粋な関数のため)ので、描いたあとに添付から入れる。
+  function diagramImageUrl(attachmentId) {
+    const attachment = doc.attachments.find((item) => item.id === attachmentId);
+    return attachment && fmt.isImageAttachment(attachment) ? attachmentPreviewUrl(attachment) : null;
+  }
+
+  function fillDiagramImages(root) {
+    root.querySelectorAll("image[data-attachment-image]").forEach((image) => {
+      const url = diagramImageUrl(image.getAttribute("data-attachment-image"));
+      if (url) image.setAttribute("href", url);
+    });
+  }
+
+  // 作図に置く画像は、文書の添付として持つ(ユーザー決定 2026-12-10)。同じファイルは既にある添付を指す(添付のブロックと同じ。Issue #221)。
+  // どのブロックからも指されなくなった画像は、ほかの添付と同じく掃除で外れる(blockAttachmentIds が作図の画像も数える)。
+  async function addDiagramImage(file) {
+    const sessionId = documentSessionId;
+    const attachment = await fmt.fileToAttachment(file, id());
+    if (documentSessionId !== sessionId || !fmt.isImageAttachment(attachment)) return null;
+    const same = doc.attachments.find((item) => attachmentIdentity(item) === attachmentIdentity(attachment));
+    if (same) return same.id;
+    doc.attachments.push(attachment);
+    return attachment.id;
+  }
+
+  // 画像の中身を data: URL で渡す(焼き込みで、画像を SVG に入れて PNG にするため。<img> の中の SVG は blob: を読めない)。
+  function diagramImageData(attachmentId) {
+    const attachment = doc.attachments.find((item) => item.id === attachmentId);
+    if (!attachment || !fmt.isImageAttachment(attachment)) return null;
+    return { url: "data:" + attachment.mime + ";base64," + fmt.bytesToBase64(fmt.joinChunks(attachment)), name: attachment.name };
+  }
+
+  // 本文の画像を作図に変えて、すぐ編集画面を開く(ユーザー決定 2026-12-11「画像の注釈・切り抜きは作図に寄せる。入口は『図として編集する』」)。
+  // 画像は本文で見えていた大きさのまま置く。変えるのは1手なので、Ctrl+Z 1回で画像のブロックに戻る。
+  function editImageAsDiagram(blockId) {
+    const block = currentBlocks().find((item) => item.id === blockId);
+    if (!block || block.type !== "attachment" || pageIsLocked() || diagramEditorOpen) return;
+    const attachment = doc.attachments.find((item) => item.id === block.attachmentId);
+    if (!attachment || !fmt.isImageAttachment(attachment)) return;
+    const shown = blocksEl.querySelector('.block[data-id="' + CSS.escape(blockId) + '"] img[data-attachment-image]')?.getBoundingClientRect();
+    let w = Math.round(shown?.width || 0), h = Math.round(shown?.height || 0);
+    if (!w || !h) { w = 320; h = 240; }
+    closeImageLightbox(false);
+    saveHistory();
+    // 種類の付け替えは、ほかの変換と同じ道を通す(添付のブロックの項目は、保存でも添付の数え方でも、添付のブロックでしか使わない)。
+    block.text = window.DocumentDiagram.serialize({ canvas: {}, styles: {}, items: [{ kind: "box", id: "image", shape: "image", file: attachment.id, x: 0, y: 0, w, h }] });
+    applyBlockTypeChange(block, "diagram");
+    render();
+    markDirty();
+    openDiagramEditor(blockId);
+  }
+
   // 編集画面は文書の上に重ねる。開いている間は文書を触れなくし(inert)、閉じたときに変わったコードを1手として書く。
   function openDiagramEditor(blockId) {
     const block = currentBlocks().find((item) => item.id === blockId);
@@ -12538,12 +12938,16 @@
     diagramEditorOpen = true;
     app.inert = true;
     document.body.classList.add("diagram-editor-open");
-    window.DiagramEditor.open({
+    diagramEditorHandle = window.DiagramEditor.open({
       code: block.text || "",
       title: (typeof block.caption === "string" && block.caption.trim()) || "作図",
       iconSvg: (name) => fmt.iconSvg(name),
+      imageUrl: diagramImageUrl,
+      imageDataUrl: diagramImageData,
+      addImage: addDiagramImage,
       onClose: (code) => {
         diagramEditorOpen = false;
+        diagramEditorHandle = null;
         app.inert = false;
         document.body.classList.remove("diagram-editor-open");
         if (code !== (block.text || "")) {
@@ -16443,7 +16847,7 @@
     const blocks = cloneDoc(ranges.flatMap((range) => currentBlocks().slice(range.start, range.end)).map((block) => flatCopyOf(block)));
     // 添付は**中身を載せない**(数MBの base64 をクリップボードへ流さない。PdM 判断)。同じ文書の中でだけ
     // 参照のまま戻し、別の文書では「添付が見つかりません(ファイル名)」を見せるための目印だけを載せる。
-    const attachmentIds = new Set(blocks.map((block) => block.attachmentId).filter(Boolean));
+    const attachmentIds = new Set(blocks.flatMap(fmt.blockAttachmentIds));
     const attachments = doc.attachments.filter((attachment) => attachmentIds.has(attachment.id))
       .map(({ id: attachmentId, name, mime, size, sha256 }) => ({ id: attachmentId, name, mime, size, sha256 }));
     // ページブロックの行き先の題名(別の文書へ貼ったとき、リンクの代わりに題名を残すため)。
@@ -16776,6 +17180,10 @@
     };
     // 無いページ(別の文書から貼った・消したページ)へのリンクは、題名だけの普通の段落にする(存在しないページを指すリンクは作らない。PdM 判断)。
     const known = new Set(doc.pages.map((page) => page.id));
+    // コメント(Issue #185)は貼った先へ持っていかない(Notion と同じ)。持っていくと、同じ文書なら1つのコメントが2か所を指し、別の文書なら行き先の無い印が残る。
+    payload.blocks.forEach((block) => {
+      if (typeof block.html === "string" && block.html.includes("comment-mark")) block.html = fmt.withoutCommentMarks(block.html);
+    });
     const sources = payload.blocks.map((block) => {
       if (block.type === "page" && !known.has(block.pageId)) {
         return { id: block.id, type: "paragraph", text: payload.pageTitles[block.pageId] || "Untitled", indent: block.indent || 0 };
@@ -16784,6 +17192,8 @@
         const name = attachmentNames.get(block.attachmentId) || "";
         return { id: block.id, type: "paragraph", text: "添付が見つかりません(" + name + ")", indent: block.indent || 0 };
       }
+      // 作図の画像は、同じ文書の控えから戻せるものだけ戻す。戻せない画像は作図の中で空いた枠になり、文書チェックが知らせる。
+      if (block.type === "diagram") fmt.blockAttachmentIds(block).forEach(attachmentAvailable);
       // データベースのリンクのセルも同じ(#147)。
       if (block.type === "table" && Array.isArray(block.rows)) {
         const rows = block.rows.map((row) => (Array.isArray(row) ? row.map((cell) => {
@@ -17080,13 +17490,13 @@
   function removeUnusedAttachments() {
     // 埋め込みフォントはブロックから参照されないので、明示的に保持する。
     const usedIds = new Set([
-      ...allBlocks().map((block) => block.attachmentId),
+      ...allBlocks().flatMap(fmt.blockAttachmentIds),
       // ページのカバー(Issue #184。ゴミ箱のページも)。
       ...[...doc.pages, ...trashPages()].map((page) => fmt.pageCoverOf(page)?.attachmentId),
       ...(doc.fonts || []).map((font) => font.attachmentId),
       // まだ決めていない「足す」提案のブロックが使う添付も数える(数えないと、開いて保存しただけで消えた)。
       ...suggestionList().filter((suggestion) => suggestion.status !== "done").flatMap((suggestion) => suggestion.changes)
-        .filter((change) => change.op === "insertBlock" && !change.result).flatMap((change) => [change.item, ...(change.descendants || [])].map((block) => block?.attachmentId)),
+        .filter((change) => change.op === "insertBlock" && !change.result).flatMap((change) => [change.item, ...(change.descendants || [])].flatMap(fmt.blockAttachmentIds)),
     ].filter(Boolean));
     doc.attachments.forEach((attachment) => {
       if (usedIds.has(attachment.id)) return;
@@ -18123,6 +18533,7 @@
   }
 
   function onDesktopFileDragOver(payload) {
+    if (diagramEditorOpen) return;
     const point = desktopDropPoint(payload?.position, payload?.onFrame);
     if (Array.isArray(payload?.paths)) desktopDraggedPaths = payload.paths.map(String);
     showFileDropState(point, fileDropPlan(point, desktopDraggedShape(desktopDraggedPaths)));
@@ -18140,6 +18551,11 @@
         const name = path.split(/[\\/]/).pop();
         const bytes = await desktop.invoke("read_dropped_file", { path });
         files.push(new File([bytes], name, { type: fmt.mimeTypeOfName(name) }));
+      }
+      // 作図の編集画面が開いている間は、落とした画像を作図に置く(文書への添付にしない。Issue #372)。
+      if (diagramEditorHandle) {
+        diagramEditorHandle.dropFiles(files);
+        return;
       }
       if (plan.open) {
         const text = await files[0].text();
@@ -18266,6 +18682,13 @@
     saveHistory();
     const selection = getSelection();
     const range = selection.getRangeAt(0);
+    // 文字を選んで URL を貼ったら、選んだ文字は置き換えずにリンクにする(Issue #379。Notion・Slack と同じ。ほかのメンバーの要望 2026-12-10)。
+    if (!range.collapsed && range.toString().trim()) {
+      const start = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
+      const anchor = start?.closest?.("a[href]:not(.figure-ref)");
+      commitLinkChange(editable, linkRange({ editable, range: range.cloneRange(), anchor: anchor && editable.contains(anchor) ? anchor : null }, href));
+      return true;
+    }
     range.deleteContents();
     const link = document.createElement("a");
     link.setAttribute("href", href);
@@ -18325,7 +18748,8 @@
       insertPlainTextAtCaret(editable, plain.replace(/[\r\n]+/g, " "));
       return;
     }
-    const inline = pastedInlineHtml(html, editable);
+    const pasted = pastedInlineHtml(html, editable);
+    const inline = typeof pasted === "string" && pasted.includes("comment-mark") ? fmt.withoutCommentMarks(pasted) : pasted;
     if (inline === null || !caretInside(editable)) {
       richPasteCleanupTarget = editable;
       return;
@@ -18577,7 +19001,7 @@
   async function reportOpened(name) {
     const repaired = await fmt.repairAttachmentRecords(doc);
     const known = new Set(doc.attachments.map((attachment) => attachment.id));
-    const missing = allBlocks().filter((block) => block.attachmentId && !known.has(block.attachmentId)).length;
+    const missing = allBlocks().filter((block) => fmt.blockAttachmentIds(block).some((id) => !known.has(id))).length;
     // 新しい版の Monolio で作られた文書(ユーザー指示「ドキュメントより古い版のアプリで開いたら警告を出すような仕組み」)。
     // この版の知らない中身は、表示されなかったり、保存し直すと消えたりする。押すまで消えない注意で知らせる。
     const newer = openedFormatVersion && fmt.compareFormatVersions(openedFormatVersion, fmt.VERSION) > 0;
@@ -18724,9 +19148,12 @@
 
   // serial は作った時点の編集の番号、session は文書の印(書き終えたときに、その後の編集・文書の差し替えがあったかを見る。Issue #212)。
   async function buildSaveHtml() {
+    // 提案モードで打ちかけの書き換えを、本文のまま保存しない。
+    suggestModeUi?.flush();
     setCurrentPageTitle(titleText());
     // 埋め込みは、ユーザーが自分でフォントを添付・選択したぶんだけ。使われなくなったものはここで捨てる。
     pruneUnusedFonts();
+    await prepareDocumentFonts();
     // どのブロック・埋め込みフォントからも使われていない添付も、保存ファイルへ入れない(見えない添付が残る経路の最後の守り。
     // 外した添付は控え(detachedAttachments)に残るので、同じ文書への貼り付けでは戻る)。
     pruneUnusedAttachments();
@@ -18734,7 +19161,21 @@
     // 描いている途中の Mermaid の図を待ってから書き出す(コードと図がずれたまま保存しない)。
     await settleMermaidRenders();
     settleChartSvgs();
-    return { html: portableHtmlWithTables(), serial: editSerial, session: documentSessionId };
+    return { html: await withStandardFonts(portableHtmlWithTables()), serial: editSerial, session: documentSessionId };
+  }
+
+  // 保存 HTML に、標準の書体の使っている字だけを入れる(Issue #387)。切り出せなかったときは書体なしで保存し、知らせる
+  // (保存そのものは止めない。開いた先の OS の書体で読める)。外での書き換えの見張りの控え(lastWrittenFile)は、書体を入れたあとの長さにする。
+  async function withStandardFonts(html) {
+    if (!window.FontSubset) return html;
+    try {
+      const withFonts = await window.FontSubset.embed(html);
+      if (lastWrittenFile && lastWrittenFile.length === html.length) lastWrittenFile = { ...lastWrittenFile, length: withFonts.length };
+      return withFonts;
+    } catch (error) {
+      setStatus("書体を保存ファイルに入れられませんでした(" + String(error?.message || error) + ")。開いた PC の書体で表示されます", "warn");
+      return html;
+    }
   }
 
   // 全部の保存の経路で同じ(Issue #212)。作った後に編集が無いときだけ変更なしにする(途中で打った分はファイルに入っていないので、変更ありのまま)。
@@ -18831,8 +19272,11 @@
     // (印刷枠が保存HTMLであることの目印。printSuite が確かめる)。保存(saveDocument / saveAsDocument)の HTML は別物で触らない。
     // 添付の中身(base64)は書かない(Issue #220)。100MB の動画が入った文書だと、刷るたびに 140MB の文字列を作って置換と解析をかけることになる。
     // 本文と CSS は保存HTMLと同じなので、紙の見た目は変わらない。
+    // 印刷の枠では、標準の書体をアプリの同梱から読む(切り出して埋め込むと、印刷のたびに待たされる)。
+    const fontFaces = window.FontSubset ? "<style id=\"document-standard-fonts\">\n" + window.FontSubset.editorFontFaceCss() + "</style>\n" : "";
     const html = portableHtmlWithTables({ print: true })
-      .replace(/<script>[\s\S]*?<\/script\s*>/gi, "");
+      .replace(/<script>[\s\S]*?<\/script\s*>/gi, "")
+      .replace("<style>", fontFaces + "<style>");
     const frame = document.createElement("iframe");
     frame.className = "print-frame";
     frame.title = "印刷用";
@@ -20257,55 +20701,87 @@
     return /\s/.test(family) ? '"' + family.replaceAll('"', "") + '"' : fmt.cssFontFamilyName(family);
   }
 
-  // 選択肢として出すだけで、埋め込みはしない。本文へ適用した時点で初めてファイルを取り込む(使ったフォントだけを埋め込む方針)。
-  async function loadLocalFonts() {
-    if (typeof window.queryLocalFonts !== "function") {
-      setStatus("このブラウザーでは、PC のフォントの一覧を読めません", "warn");
-      return false;
-    }
+  // ---- PC の書体(Issue #400) ----
+  // 標準以外の書体は、PC に入っている書体から選ぶ(ユーザー決定 2026-12-13)。描くときは名前で OS の書体を使い、保存のときに
+  // 書体のファイルを読んで、使っている字だけを切り出して入れる(prepareDocumentFonts)。デスクトップ版は Rust が OS の書体を読む
+  // (Linux の WebKitGTK にはブラウザの Local Font Access が無い)。ブラウザ版は Local Font Access が使えるときだけ。
+  async function loadLocalFonts({ quiet = false } = {}) {
     try {
-      const fonts = await window.queryLocalFonts();
-      localFontFaces.clear();
-      for (const font of fonts) {
-        const current = localFontFaces.get(font.family);
-        // 同じファミリーの中では Regular を優先して取り込む。
-        if (!current || (!isRegularFace(current) && isRegularFace(font))) {
-          localFontFaces.set(font.family, font);
+      if (desktop) {
+        localFontFamilies = await desktop.invoke("system_font_families");
+      } else if (typeof window.queryLocalFonts === "function") {
+        const fonts = await window.queryLocalFonts();
+        localFontData.clear();
+        for (const font of fonts) {
+          if (!localFontData.has(font.family)) localFontData.set(font.family, []);
+          localFontData.get(font.family).push(font);
         }
+        localFontFamilies = [...localFontData.keys()];
+      } else {
+        if (!quiet) setStatus("このブラウザーでは、PC のフォントの一覧を読めません", "warn");
+        return false;
       }
-      localFontsLoaded = true;
       renderFontControls();
-      setStatus("PC のフォントを " + localFontFaces.size + " 個読み込みました", "ok");
+      if (!quiet) setStatus("PC のフォントを " + localFontFamilies.length + " 個読み込みました", "ok");
       return true;
     } catch (error) {
-      setStatus(error.name === "SecurityError" || error.name === "NotAllowedError"
-        ? "PC のフォントの一覧を読む許可がありません"
-        : "PC のフォントの一覧を読めませんでした: " + String(error.message || error), "warn");
+      if (!quiet) {
+        setStatus(error?.name === "SecurityError" || error?.name === "NotAllowedError"
+          ? "PC のフォントの一覧を読む許可がありません"
+          : "PC のフォントの一覧を読めませんでした: " + String(error?.message || error), "warn");
+      }
       return false;
     }
   }
 
-  function isRegularFace(font) {
-    return /^(regular|normal)$/i.test(String(font.style || "").trim());
+  // デスクトップ版は起動したら読む(許可は要らない)。ブラウザ版は、許可が済んでいるときだけ黙って読む。
+  let localFontsReady = null;
+  function loadLocalFontsIfAllowed() {
+    localFontsReady = (async () => {
+      if (desktop) return loadLocalFonts({ quiet: true });
+      if (typeof window.queryLocalFonts !== "function") return false;
+      try {
+        const status = await navigator.permissions.query({ name: "local-fonts" });
+        if (status.state === "granted") return loadLocalFonts({ quiet: true });
+      } catch {
+        // 権限を問い合わせられない環境では、利用者の操作を待つ。
+      }
+      return false;
+    })();
+    return localFontsReady;
   }
 
-  // 権限が既に許可されているセッションでは、操作なしで一覧を出す。
-  async function loadLocalFontsIfAllowed() {
-    if (typeof window.queryLocalFonts !== "function") return;
-    try {
-      const status = await navigator.permissions.query({ name: "local-fonts" });
-      if (status.state === "granted") await loadLocalFonts();
-    } catch {
-      // 権限を問い合わせられない環境では、利用者の操作を待つ。
+  function isLocalFont(family) {
+    const key = String(family).toLowerCase();
+    return Boolean(localFontFamilies?.some((name) => name.toLowerCase() === key));
+  }
+
+  // 書体の顔(太さ・斜体)。CSS と同じく、いちばん近い顔を選ぶ。{ key, index, size, bytes() }。
+  async function localFontFace(family, weight, italic) {
+    if (desktop) {
+      const face = await desktop.invoke("system_font_face", { family, weight, italic });
+      if (!face) return null;
+      return { key: face.id, index: face.index, weight: face.weight, size: face.size, bytes: async () => new Uint8Array(await desktop.invoke("read_system_font", { id: face.id })) };
     }
+    const faces = localFontData.get(family) || [...localFontData.entries()].find(([name]) => name.toLowerCase() === String(family).toLowerCase())?.[1];
+    if (!faces?.length) return null;
+    const scored = faces.map((font) => {
+      const style = String(font.style || "").toLowerCase();
+      const faceWeight = /black|heavy/.test(style) ? 900 : /extra ?bold|ultra ?bold/.test(style) ? 800 : /semi ?bold|demi ?bold/.test(style) ? 600
+        : /bold/.test(style) ? 700 : /medium/.test(style) ? 500 : /light/.test(style) ? 300 : /thin/.test(style) ? 100 : 400;
+      return { font, weight: faceWeight, score: Math.abs(faceWeight - weight) + (/italic|oblique/.test(style) === italic ? 0 : 1000) };
+    }).sort((a, b) => a.score - b.score);
+    const font = scored[0].font;
+    const blob = await font.blob();
+    return { key: font.postscriptName || font.fullName || family, index: 0, weight: scored[0].weight, size: blob.size, bytes: async () => new Uint8Array(await blob.arrayBuffer()) };
   }
 
-  function fontFileExtension(bytes) {
-    const tag = String.fromCharCode(...bytes.slice(0, 4));
-    if (tag === "ttcf") return ".ttc";
-    if (tag === "OTTO") return ".otf";
-    if (tag === "wOF2") return ".woff2";
-    return ".ttf";
+  // 「書体の埋め込み…」の窓を開くたびに書体を丸ごと読み直さない(和文の書体は十数 MB ある)
+  const fontPermissionCache = new Map();
+  async function fontFacePermission(face, bytes) {
+    const key = face.key + "#" + face.index;
+    if (!fontPermissionCache.has(key)) fontPermissionCache.set(key, window.FontSubset.embeddingPermission(bytes || await face.bytes(), face.index));
+    return fontPermissionCache.get(key);
   }
 
   function unquoteFontFamily(value) {
@@ -20316,33 +20792,12 @@
     return (doc.fonts || []).some((font) => font.family.toLowerCase() === family.toLowerCase());
   }
 
-  async function embedLocalFont(family) {
-    const data = localFontFaces.get(family);
-    if (!data) return false;
-    return embedFontFromBlob(family, () => data.blob());
-  }
-
-  async function embedFontFromBlob(family, loadBlob, extra = {}) {
-    try {
-      setStatus(family + " を埋め込んでいます…");
-      const blob = await loadBlob();
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      const name = fmt.safeFilename(family) + fontFileExtension(bytes);
-      const file = new File([bytes], name, { type: blob.type || "application/octet-stream" });
-      const attachment = await fmt.fileToAttachment(file, id());
-      doc.attachments.push(attachment);
-      if (!doc.fonts) doc.fonts = [];
-      doc.fonts.push({ id: id(), family, attachmentId: attachment.id, ...extra });
-      await registerDocumentFonts();
-      renderFontControls();
-      renderAttachments();
-      markDirty();
-      setStatus(family + " を埋め込みました(" + fmt.formatBytes(attachment.size) + ")", "ok");
-      return true;
-    } catch (error) {
-      setStatus(family + " を埋め込めませんでした: " + String(error.message || error), "warn");
-      return false;
-    }
+  // PC の書体を文字に付けたら、文書の書体の一覧に名前だけ載せる(載っていない書体は、保存のときに文字から外れる)。中身は保存のときに作る。
+  function ensureDocumentFont(family) {
+    if (isFontEmbedded(family)) return;
+    if (!doc.fonts) doc.fonts = [];
+    doc.fonts.push({ id: id(), family });
+    renderFontControls();
   }
 
   // 旧文書は1書体がチャンク単位で複数の doc.fonts を持つことがあるため、書体名で重複を畳む。
@@ -20362,20 +20817,20 @@
     if (embedded.length) {
       groups.push({
         kind: "embedded",
-        label: "文書に埋め込み済み",
+        label: "この文書の書体",
         items: embedded.map((family) => ({ name: family, value: quoteFontFamily(family) })),
       });
     }
-    if (localFontsLoaded) {
-      const installed = [...localFontFaces.keys()]
+    if (localFontFamilies) {
+      const installed = [...localFontFamilies]
         .filter((family) => !embedded.some((name) => name.toLowerCase() === family.toLowerCase()))
         .sort((a, b) => a.localeCompare(b));
       groups.push({
         kind: "installed",
-        label: "PC のフォント(使うと埋め込み)",
+        label: "PC のフォント",
         items: installed.map((family) => ({ name: family, value: quoteFontFamily(family) })),
       });
-    } else if (typeof window.queryLocalFonts === "function") {
+    } else if (!desktop && typeof window.queryLocalFonts === "function") {
       groups.push({
         label: null,
         items: [{ name: "PC のフォントを表示…", value: LOAD_LOCAL_FONTS }],
@@ -20535,26 +20990,25 @@
       openFontMenu();
       return;
     }
-    // OSにインストールされたフォントを選んだときだけ、本文へ適用するこの時点でファイルを取り込む(選んだ書体は文書に埋め込まれる)。
-    // 3枠の OS 標準スタックは何も埋め込まない。
     const family = unquoteFontFamily(value);
-    if (family && !isFontEmbedded(family) && localFontFaces.has(family)) {
-      if (!(await embedLocalFont(family))) {
-        restoreInlineSelection();
-        return;
-      }
-    }
+    if (family && isLocalFont(family)) ensureDocumentFont(family);
     restoreInlineSelection();
     applyFontFamily(value);
     setFontValue(value);
   }
 
   // 読めなかったフォントも覚えておき、描き直すたびに読み直して警告を出し直さない(#228)。文書を差し替えたら空にする(clearDocumentFonts)。
+  // 中身が使っている字だけ(subset)の書体は、PC に同じ書体があれば読み込まない(読み込むと同じ名前の PC の書体より先に使われ、新しく書いた字が欠ける)。
+  // PC に無ければ読み込んで、前に書いた字は保存されていた形で描き、そう知らせる(ユーザー指示 2026-12-13「注意を出してほしい」)。
   async function registerDocumentFonts() {
+    if (localFontsReady) await localFontsReady;
+    const missing = [];
     for (const font of doc.fonts || []) {
       if (registeredFonts.has(font.id)) continue;
       const attachment = doc.attachments.find((item) => item.id === font.attachmentId);
       if (!attachment) continue;
+      if (font.subset && isLocalFont(font.family)) continue;
+      if (font.subset && !missing.includes(font.family)) missing.push(font.family);
       const entry = { face: null, state: "loading" };
       registeredFonts.set(font.id, entry);
       try {
@@ -20576,7 +21030,13 @@
         setStatus("フォントを読み込めませんでした: " + font.family, "warn");
       }
     }
+    if (missing.length && warnedMissingFonts !== documentSessionId) {
+      warnedMissingFonts = documentSessionId;
+      setStatus("この PC に無い書体があります: " + missing.join("、") + "。前に書いた字は保存されていた形で表示します。新しく書いた字は別の書体で表示されます",
+        "warn", { notice: true });
+    }
   }
+  let warnedMissingFonts = null;
 
   function unregisterDocumentFont(fontId) {
     const face = registeredFonts.get(fontId)?.face;
@@ -20638,41 +21098,188 @@
     return removed.length;
   }
 
-  // 書体名は font-family の値へそのまま入り、本文の指定(usedFontFamilies)は "," で名前に分けて読む。そのため、名前に "," や引用符・"\" があると
-  // 指定が割れて効かず、保存のたびに「使われていない」と捨てられる。serif・monospace などの総称名と同じ名前も、総称の書体(OS の書体)として読まれて効かない。
-  const CSS_GENERIC_FONT_NAMES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif",
-    "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji", "fangsong", "inherit", "initial", "unset", "revert",
-    "revert-layer", "default"]);
-  function fontFamilyFromFilename(name) {
-    const family = String(name).replace(/\.(woff2|woff|ttf|otf)$/i, "").replace(/[_,"'\\;]+/g, " ").replace(/\s+/g, " ").trim()
-      || "Embedded font";
-    return CSS_GENERIC_FONT_NAMES.has(family.toLowerCase()) ? family + " (埋め込み)" : family;
-  }
-
-  function openFontPicker() {
-    fontInput.value = "";
-    fontInput.click();
-  }
-
-  // フォントはサブセット化せず、ファイルまるごとを添付として保持する。
-  async function embedFonts(files) {
-    const selectedFiles = files.filter((file) => file instanceof File);
-    if (!selectedFiles.length) return;
-    try {
-      saveHistory();
-      for (const file of selectedFiles) {
-        const attachment = await fmt.fileToAttachment(file, id());
-        doc.attachments.push(attachment);
-        if (!doc.fonts) doc.fonts = [];
-        doc.fonts.push({ id: id(), family: fontFamilyFromFilename(file.name), attachmentId: attachment.id });
+  // ---- 保存のときの PC の書体の中身(Issue #400) ----
+  // その書体で書いた字と、太字で使っているか。ASCII はいつも入れる(数字・記号を後から足しても欠けないように。小さい)。
+  function fontUsage(family) {
+    const key = family.toLowerCase();
+    const codepoints = new Set();
+    for (let code = 0x20; code < 0x7f; code += 1) codepoints.add(code);
+    const weights = new Set([400]);
+    const weightOf = (node, heading) => {
+      for (let item = node; item && item.nodeType === Node.ELEMENT_NODE; item = item.parentElement) {
+        if (item.style?.fontWeight) return fmt.format2WeightOfCss(item.style.fontWeight) || 400;
+        if (item.localName === "b" || item.localName === "strong") return 700;
       }
-      await registerDocumentFonts();
-      render();
-      markDirty();
-      setStatus("フォントのファイルを " + selectedFiles.length + " 個埋め込みました", "ok");
-    } catch (error) {
-      setStatus("フォントを埋め込めませんでした: " + error.message, "warn");
+      return heading ? 700 : 400;
+    };
+    const template = document.createElement("template");
+    for (const block of allBlocks()) {
+      const html = block.html;
+      const heading = /^(heading|toggleHeading)/.test(block.type);
+      if (!html) continue;
+      template.innerHTML = html;
+      template.content.querySelectorAll("[style], font[face]").forEach((node) => {
+        const value = node.style.fontFamily || (node.localName === "font" ? node.getAttribute("face") : "");
+        const first = String(value || "").split(",")[0].trim().replace(/^["']|["']$/g, "").toLowerCase();
+        if (first !== key) return;
+        for (const char of node.textContent) codepoints.add(char.codePointAt(0));
+        weights.add(weightOf(node, heading));
+        node.querySelectorAll("[style], b, strong").forEach((inner) => weights.add(weightOf(inner, heading)));
+      });
     }
+    return { codepoints, weights: [...weights].sort((a, b) => a - b) };
+  }
+
+  // 保存の前に、文書の書体の中身を作る。既定は使っている字だけ、文書の設定が「丸ごと」なら書体を丸ごと(ユーザー決定 2026-12-13)。
+  // PC にその書体が無いときは、前の中身をそのまま残す(前に書いた字を捨てない)。使っている太さ(太字・W1〜W9)ごとに、いちばん近い顔を入れる
+  // (可変の書体は1つの顔で全部の太さを持つので、同じ顔なら1つ)。
+  async function prepareDocumentFonts() {
+    const fonts = doc.fonts || [];
+    if (!fonts.length || !window.FontSubset) return;
+    if (localFontsReady) await localFontsReady;
+    const whole = doc.settings?.fontEmbed === "full";
+    const next = [];
+    const added = [];
+    const refused = [];
+    for (const family of [...new Set(fonts.map((font) => font.family))]) {
+      const before = fonts.filter((font) => font.family === family);
+      const made = [];
+      try {
+        if (!isLocalFont(family)) throw new Error("not installed");
+        const usage = fontUsage(family);
+        const faces = [];
+        for (const weight of usage.weights) faces.push(await localFontFace(family, weight, false));
+        const distinct = faces.filter((face, index) => face && faces.findIndex((other) => other?.key === face.key) === index);
+        if (!distinct.length) throw new Error("no face");
+        // 埋め込みの許し(fsType)。禁止なら入れずに、名前だけを残して知らせる(#387 の項目5)。前に入っていた中身も外す(禁止の書体を配り続けない)
+        const loaded = [];
+        for (const face of distinct) loaded.push({ face, bytes: await face.bytes() });
+        const permissions = [];
+        for (const { face, bytes } of loaded) permissions.push(await fontFacePermission(face, bytes));
+        const denied = permissions.find((permission) => permission === "restricted" || (permission === "noSubset" && !whole));
+        if (denied) {
+          refused.push({ family, reason: denied });
+          next.push({ id: before[0].id, family });
+          continue;
+        }
+        for (const [index, { face, bytes }] of loaded.entries()) {
+          const woff = await window.FontSubset.subsetToWoff(bytes, usage.codepoints, { index: face.index, keepAll: whole });
+          const name = fmt.safeFilename(family) + (index ? "-" + face.weight : "") + ".woff";
+          const attachment = await fmt.fileToAttachment(new File([woff], name, { type: "font/woff" }), id());
+          const same = before.find((font) => doc.attachments.find((item) => item.id === font.attachmentId)?.sha256 === attachment.sha256);
+          if (same) {
+            made.push({ font: same });
+            continue;
+          }
+          made.push({ attachment, font: { id: id(), family, ...(distinct.length > 1 ? { weight: face.weight } : {}), attachmentId: attachment.id, ...(whole ? {} : { subset: true }) } });
+        }
+      } catch {
+        next.push(...before);
+        continue;
+      }
+      made.forEach(({ attachment, font }) => {
+        if (attachment) added.push(attachment);
+        next.push(font);
+      });
+    }
+    if (refused.length) {
+      const text = refused.map(({ family, reason }) => family + (reason === "noSubset" ? "(使っている字だけの埋め込みが許されていません。「書体の埋め込み…」で丸ごとにすると入れられます)" : "")).join("、");
+      setStatus("埋め込みが許されていない書体は、保存ファイルに入れませんでした: " + text + "。開いた PC にその書体が無いと、別の書体で表示されます", "warn", { notice: true });
+    }
+    const changed = added.length || next.length !== fonts.length || next.some((font, index) => font !== fonts[index]);
+    if (!changed) return;
+    doc.attachments.push(...added);
+    doc.fonts = next;
+    syncDocumentFonts();
+    renderAttachments();
+  }
+
+  // ---- 書体の埋め込みの設定(Issue #400) ----
+  const fontEmbedPopoverEl = document.querySelector("#font-embed-popover");
+  async function openFontEmbedPopover() {
+    if (!fontEmbedPopoverEl) return;
+    if (localFontsReady) await localFontsReady;
+    const list = fontEmbedPopoverEl.querySelector("#font-embed-list");
+    const families = embeddedFontFamilies();
+    let total = 0;
+    const rows = [];
+    for (const family of families) {
+      const installed = isLocalFont(family);
+      let size = 0;
+      let label = "";
+      if (installed) {
+        // 保存と同じく、太字に使っていれば太字の顔も入る
+        const faces = [];
+        for (const weight of fontUsage(family).weights) faces.push(await localFontFace(family, weight, false).catch(() => null));
+        const distinct = faces.filter((face, index) => face && faces.findIndex((other) => other?.key === face.key) === index);
+        size = distinct.reduce((sum, face) => sum + (face.size || 0), 0);
+        // 保存と同じ判定で見せる(禁止の書体を合計に数えると、丸ごとにすれば入るように見えてしまう)
+        const permissions = [];
+        for (const face of distinct) permissions.push(await fontFacePermission(face));
+        if (permissions.includes("restricted")) {
+          size = 0;
+          label = "埋め込みが禁止されている書体。保存ファイルには入りません";
+        } else if (permissions.includes("noSubset")) {
+          label = "使っている字だけでは入れられない書体。丸ごとなら約 " + fmt.formatBytes(size);
+        } else {
+          label = "丸ごとなら約 " + fmt.formatBytes(size);
+        }
+      } else {
+        size = (doc.fonts || []).filter((font) => font.family === family)
+          .reduce((sum, font) => sum + (doc.attachments.find((item) => item.id === font.attachmentId)?.size || 0), 0);
+        label = "この PC に無い書体。保存されている分: " + fmt.formatBytes(size);
+      }
+      total += size;
+      const row = document.createElement("li");
+      row.textContent = family + "(" + label + ")";
+      rows.push(row);
+    }
+    if (!rows.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "この文書は、PC の書体を使っていません";
+      rows.push(empty);
+    }
+    list.replaceChildren(...rows);
+    fontEmbedPopoverEl.querySelector("#font-embed-total").textContent = families.length
+      ? "合計 約 " + fmt.formatBytes(total) + "。開いた PC にその書体が無くても、続きを書ける"
+      : "開いた PC にその書体が無くても、続きを書ける";
+    const value = doc.settings?.fontEmbed === "full" ? "full" : "subset";
+    fontEmbedPopoverEl.querySelectorAll('input[name="font-embed"]').forEach((input) => { input.checked = input.value === value; });
+    fontEmbedPopoverEl.hidden = false;
+    const box = document.querySelector("#menu-files-button")?.getBoundingClientRect();
+    const left = box ? Math.max(12, Math.min(box.left, window.innerWidth - fontEmbedPopoverEl.offsetWidth - 12)) : 12;
+    fontEmbedPopoverEl.style.left = left + "px";
+    fontEmbedPopoverEl.style.top = ((box?.bottom ?? 40) + 6) + "px";
+    fontEmbedPopoverEl.querySelector('input[name="font-embed"]:checked')?.focus({ preventScroll: true });
+  }
+
+  function closeFontEmbedPopover() {
+    if (fontEmbedPopoverEl) fontEmbedPopoverEl.hidden = true;
+  }
+
+  function setFontEmbedSetting(value) {
+    const full = value === "full";
+    if ((doc.settings?.fontEmbed === "full") === full) return;
+    saveHistory();
+    const settings = { ...(doc.settings || {}) };
+    if (full) settings.fontEmbed = "full";
+    else delete settings.fontEmbed;
+    doc.settings = Object.keys(settings).length ? settings : undefined;
+    if (!doc.settings) delete doc.settings;
+    markDirty();
+  }
+
+  if (fontEmbedPopoverEl) {
+    fontEmbedPopoverEl.addEventListener("change", (event) => {
+      if (event.target?.name === "font-embed") setFontEmbedSetting(event.target.value);
+    });
+    fontEmbedPopoverEl.querySelector("#font-embed-close")?.addEventListener("click", closeFontEmbedPopover);
+    fontEmbedPopoverEl.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeFontEmbedPopover();
+    });
   }
 
   // 要素の境界にあるキャレットのまま execCommand を呼ぶと、Chrome が位置を見失って
@@ -20997,6 +21604,11 @@
       // 結果を数えて狙った状態になるまで当て直す。回数は打ち切る。
       if ((command === "underline" || command === "strikeThrough") && target !== null && savedRange) {
         setSelectedDecoration(editable, command, target, savedRange);
+      } else if (command === "fontWeight") {
+        if (savedRange && savedRange.end > savedRange.start) setSelectedWeight(editable, value, savedRange);
+      } else if (command === "bold" && target !== null && savedRange && rangeHasWeight(editable, savedRange)) {
+        // 太さ(W1〜W9)を付けた字は、内側の太さが <b> より勝つので、太字の付け外しも太さで行う(太字 = W7、外すと W4)
+        setSelectedWeight(editable, target === "none" ? "400" : "700", savedRange);
       } else {
         for (let pass = 0; pass < 3; pass += 1) {
           restoreTextOffsetRange(editable, savedRange);
@@ -21102,6 +21714,12 @@
       // 文中の印(参照・日付)と、畳んだコード・数式は書式ではないので残す(Issue #173)。
       if (child.matches?.(MARK_SELECTOR + ", " + INLINE_CHIP_SELECTOR)) return;
       stripInlineFormatting(child);
+      // コメント(Issue #185)の印も書式ではない。印は残し、印に付いた色などだけを外す。
+      if (child.classList?.contains("comment-mark")) {
+        child.removeAttribute("style");
+        [...child.classList].filter((name) => /^(c|bg)-/.test(name)).forEach((name) => child.classList.remove(name));
+        return;
+      }
       if (child.nodeName === "BR") return;
       child.replaceWith(...child.childNodes);
     });
@@ -21148,6 +21766,140 @@
       });
     syncColorPickersFromSelection();
     syncFontControlsFromSelection();
+    syncWeightFieldFromSelection();
+  }
+
+  // ---- 文字の太さ(W1〜W9) ----
+  // 2026-12-13 ユーザー指示「font-weight を変えられる機能がほしい」「W1、W2 という呼び方で(Mac の標準のアプリと同じ)」。W の数字 × 100 が太さ。
+  // 太字ボタンは今のまま(W7 と同じ太さ)。選んだ文字だけに効く(文字の大きさと同じ)。書体が持たない太さは、ブラウザがいちばん近い太さで描く。
+  const WEIGHT_STEPS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  function weightLabel(weight) {
+    return "W" + Math.max(1, Math.min(9, Math.round(weight / 100)));
+  }
+
+  function renderWeightMenu() {
+    if (!weightMenu) return;
+    weightMenu.replaceChildren(...WEIGHT_STEPS.map((step) => {
+      const option = document.createElement("div");
+      option.className = "weight-option";
+      option.setAttribute("role", "option");
+      option.dataset.weight = String(step * 100);
+      const label = document.createElement("span");
+      label.className = "weight-option-label";
+      label.textContent = "W" + step;
+      const sample = document.createElement("span");
+      sample.className = "weight-option-sample";
+      sample.textContent = "あア亜 Aa";
+      option.append(label, sample);
+      option.style.fontWeight = String(step * 100);
+      return option;
+    }));
+  }
+
+  // 範囲の字の太さ(実際に効いている値)。混ざっていれば ""。
+  function selectionWeights(range) {
+    const weights = new Set();
+    if (!range) return weights;
+    if (range.collapsed) {
+      // キャレットだけのときは打つたびに呼ばれるので、getComputedStyle を使わずに指定から読む(読むと、打つたびにレイアウトが1回増えた。typingPerfSuite)
+      let node = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
+      const editable = node?.closest?.(".block-content, #doc-title");
+      if (!editable) return weights;
+      for (; node && node !== editable; node = node.parentElement) {
+        if (node.style?.fontWeight) return weights.add(fmt.format2WeightOfCss(node.style.fontWeight) || 400);
+        if (node.localName === "b" || node.localName === "strong") return weights.add(700);
+      }
+      return weights.add(editable.matches("#doc-title") || editable.closest('.block[class*="type-heading"], .block[class*="type-toggleHeading"]') ? 700 : 400);
+    }
+    forEachTextInRange(range, (text) => {
+      if (!String(text.nodeValue || "").replaceAll("​", "").trim() || !text.parentElement) return true;
+      weights.add(Number.parseInt(getComputedStyle(text.parentElement).fontWeight, 10));
+      return weights.size < 2;
+    });
+    return weights;
+  }
+
+  function syncWeightFieldFromSelection() {
+    if (!weightButton) return;
+    const selection = getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const node = range && (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement);
+    if (!node?.closest?.(".doc")) return;
+    const weights = selectionWeights(range);
+    const text = weights.size === 1 ? weightLabel([...weights][0]) : weights.size ? "W–" : "";
+    if (!text) return;
+    // 同じ値なら書き換えない(打つたびに書き換えると、ツールバーの描き直しが増える)
+    const value = weightButton.querySelector(".weight-value");
+    if (value.textContent !== text) value.textContent = text;
+    const weight = weights.size === 1 ? String(Math.round([...weights][0] / 100) * 100) : "";
+    if (weightButton.dataset.weight === weight) return;
+    weightButton.dataset.weight = weight;
+    weightMenu?.querySelectorAll(".weight-option").forEach((option) => option.setAttribute("aria-selected", String(option.dataset.weight === weight)));
+  }
+
+  function openWeightMenu() {
+    if (!weightMenu) return;
+    rememberInlineSelection();
+    if (!weightMenu.childElementCount) renderWeightMenu();
+    syncWeightFieldFromSelection();
+    weightMenu.hidden = false;
+    weightButton.setAttribute("aria-expanded", "true");
+    positionPopover(weightButton, weightMenu);
+  }
+
+  function closeWeightMenu() {
+    if (!weightMenu || weightMenu.hidden) return;
+    weightMenu.hidden = true;
+    weightButton.setAttribute("aria-expanded", "false");
+  }
+
+  function applyFontWeight(weight) {
+    restoreInlineSelection();
+    applyInlineCommand("fontWeight", String(weight));
+  }
+
+  function rangeHasWeight(editable, savedRange) {
+    const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+    let offset = 0;
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      if (offset + text.length > savedRange.start && offset < savedRange.end) {
+        for (let node = text.parentElement; node && node !== editable; node = node.parentElement) {
+          if (node.localName === "span" && node.style.fontWeight) return true;
+        }
+      }
+      offset += text.length;
+    }
+    return false;
+  }
+
+  // 範囲の字を、その太さの span で包む。内側の指定が勝つので、太字(<b>)や外側の太さの中でも、選んだ太さになる。
+  function setSelectedWeight(editable, weight, savedRange) {
+    const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    let offset = 0;
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      const start = Math.max(0, savedRange.start - offset);
+      const end = Math.min(text.length, savedRange.end - offset);
+      if (start < end && !text.parentElement.closest('[contenteditable="false"]')) parts.push({ text, start, end });
+      offset += text.length;
+    }
+    for (const part of parts) {
+      let text = part.text;
+      if (part.end < text.length) text.splitText(part.end);
+      if (part.start) text = text.splitText(part.start);
+      const parent = text.parentElement;
+      // 同じ字だけを包んだ太さの span は、包み直さずに値を替える
+      if (parent !== editable && parent.localName === "span" && parent.childNodes.length === 1 && parent.style.fontWeight) {
+        parent.style.fontWeight = weight;
+        continue;
+      }
+      const span = document.createElement("span");
+      span.style.fontWeight = weight;
+      text.replaceWith(span);
+      span.append(text);
+    }
   }
 
   function syncFontControlsFromSelection() {
@@ -21506,6 +22258,16 @@
     const target = linkTarget;
     if (!target?.editable.isConnected) return closeLinkPopover({ restore: false });
     saveHistory();
+    const made = linkRange(target, href);
+    linkPopoverEl.hidden = true;
+    linkButtonEl.setAttribute("aria-expanded", "false");
+    linkTarget = null;
+    commitLinkChange(target.editable, made);
+  }
+
+  // 範囲にリンクを付け、付けたリンクを返す。リンクのボタンと、文字を選んで URL を貼ったとき(Issue #379)の両方がここを通る。
+  // target は { editable, range, anchor }(anchor は範囲の頭が入っている既存のリンク)。
+  function linkRange(target, href) {
     let made = null;
     // 選んだ範囲が今のリンクの外まで伸びている(またはいくつかのリンクに掛かる)ときは、掛かるリンクと選んだ範囲を合わせた全体を1つのリンクにする
     // (Issue #100 c。ユーザー決定「推奨で」)。
@@ -21549,10 +22311,7 @@
       document.execCommand("createLink", false, href);
       made = [...target.editable.querySelectorAll("a[href]")].find((item) => item.getAttribute("href") === href) || null;
     }
-    linkPopoverEl.hidden = true;
-    linkButtonEl.setAttribute("aria-expanded", "false");
-    linkTarget = null;
-    commitLinkChange(target.editable, made);
+    return made;
   }
 
   function removeLinkFromPopover() {
@@ -21591,6 +22350,12 @@
   // Tx を押した瞬間にセルからフォーカスが外れるため、対象を先に控える。
   document.querySelector("#format-reset").addEventListener("pointerdown", rememberCellTarget);
   document.querySelector("#format-reset").addEventListener("click", resetInlineFormatting);
+  // 押した時点では焦点を動かさない(選んでいる文字が外れる。書式のボタンと同じ)。
+  document.querySelector("#format-comment").addEventListener("mousedown", (event) => event.preventDefault());
+  document.querySelector("#format-comment").addEventListener("click", () => {
+    suggestModeUi?.flush();
+    commentsUi.startFromSelection(activeBlockId);
+  });
   setupMenubar();
   document.addEventListener("selectionchange", () => {
     // ツールバーやセレクトを触るとフォーカスが外れ、ブラウザが選択位置を
@@ -21697,11 +22462,6 @@
     if (file) openDocumentFromFile(file);
   });
   attachToolbarButton.addEventListener("click", () => openAttachmentPicker());
-  fontInput.addEventListener("change", async () => {
-    const files = [...fontInput.files];
-    fontInput.value = "";
-    await embedFonts(files);
-  });
   // ボタンを押してもキャレットを失わないよう、押した時点で選択範囲を覚え、フォーカスは本文に残す。
   fontSelect.addEventListener("pointerdown", (event) => {
     rememberInlineSelection();
@@ -21779,6 +22539,21 @@
     closeFontMenu();
   }, true);
   renderSizeMenu();
+  if (weightButton) {
+    // 押してもキャレット・選択を本文に残す(文字の大きさ・書体の一覧と同じ)
+    weightButton.addEventListener("pointerdown", (event) => {
+      rememberInlineSelection();
+      event.preventDefault();
+    });
+    weightButton.addEventListener("click", () => (weightMenu.hidden ? openWeightMenu() : closeWeightMenu()));
+    weightMenu.addEventListener("pointerdown", (event) => event.preventDefault());
+    weightMenu.addEventListener("click", (event) => {
+      const option = event.target.closest?.(".weight-option");
+      if (!option) return;
+      closeWeightMenu();
+      applyFontWeight(option.dataset.weight);
+    });
+  }
   sizeInput.addEventListener("pointerdown", () => rememberInlineSelection());
   sizeInput.addEventListener("click", () => {
     sizeInput.select();
@@ -23763,6 +24538,7 @@
     activeChartBlockId = blockId;
     refreshChartPane();
     syncChartPaneReserve();
+    placeChartPaneResizer();
     placeTableToolbar();
   }
 
@@ -23773,7 +24549,34 @@
     clearChartSourceMarks();
     chartPaneEl.hidden = true;
     syncChartPaneReserve();
+    placeChartPaneResizer();
     placeTableToolbar();
+  }
+
+  // ---- グラフの設定の欄の幅 ----
+  // 欄は浮いた箱でスクロールするので、境目は欄の外に置き、欄の左の縁に合わせて置き直す。狭い画面(700px 以下)では欄が下に広がるので出さない。
+  const CHART_PANE_WIDTH_KEY = "monolio-chart-pane-width";
+  const clampChartPaneWidth = fmt.paneWidthClamp({ initial: 268, min: 220, max: 560, ratio: 0.45 });
+  let chartPaneResizerEl = null;
+  function placeChartPaneResizer() {
+    if (!chartPaneResizerEl) {
+      if (chartPaneEl.hidden) return;
+      chartPaneResizerEl = paneResizerElement("chart-pane-resizer", "グラフの設定の幅");
+      document.body.append(chartPaneResizerEl);
+      let saved = NaN;
+      try { saved = Number(localStorage.getItem(CHART_PANE_WIDTH_KEY)); } catch { /* 既定の幅で始める */ }
+      fmt.attachPaneResizer(chartPaneResizerEl, {
+        side: "right", target: document.documentElement, cssVar: "--chart-pane-width", clamp: clampChartPaneWidth, resizingClass: "pane-resizing",
+        width: Number.isFinite(saved) && saved > 0 ? saved : undefined,
+        onChange: () => { placeChartPaneResizer(); syncChartPaneReserve(); },
+        onCommit: (width) => rememberPaneWidth(CHART_PANE_WIDTH_KEY, width, clampChartPaneWidth().defaultWidth),
+      });
+      if (typeof ResizeObserver === "function") new ResizeObserver(placeChartPaneResizer).observe(chartPaneEl);
+    }
+    chartPaneResizerEl.hidden = chartPaneEl.hidden || window.matchMedia("(max-width: 700px)").matches;
+    if (chartPaneResizerEl.hidden) return;
+    const rect = chartPaneEl.getBoundingClientRect();
+    Object.assign(chartPaneResizerEl.style, { top: rect.top + "px", height: rect.height + "px", left: rect.left - 5 + "px" });
   }
 
   // キャレットは本文から外し、フォーカスは絵に置く(コード欄には入れない)。
@@ -23785,8 +24588,8 @@
   }
 
   function chartTargetOf(target) {
-    // 系列の色の一覧(ペインの外の body に置く)もペインの一部として扱う。
-    if (!target || chartPaneEl.contains(target) || target.closest?.("#block-menu, #chart-color-popover")) return undefined;
+    // 系列の色の一覧と幅を変える境目(どちらもペインの外の body に置く)もペインの一部として扱う。
+    if (!target || chartPaneEl.contains(target) || target.closest?.("#block-menu, #chart-color-popover, .chart-pane-resizer")) return undefined;
     if (chartRangePick && target.closest?.("#blocks .block.type-table")) return undefined;
     const row = target.closest?.("#blocks .block");
     const block = row ? currentBlocks().find((item) => item.id === row.dataset.id) : null;
@@ -23932,6 +24735,13 @@
       insertInlineMathFromSelection();
       return;
     }
+    // コメント(Issue #185)。Notion と同じキー。
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "m") {
+      event.preventDefault();
+      suggestModeUi?.flush();
+      commentsUi.startFromSelection(activeBlockId);
+      return;
+    }
     // ここでは印を立てるだけで、貼り付けそのものは paste イベント(onDocumentPaste)で行う(判断を1か所に。既定の動作は止めないので、paste イベントは出る)。
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === "v") {
       requestPlainPaste();
@@ -24063,6 +24873,8 @@
       closeSearchBar();
       closeChartPane();
       closeContentWidthPopover();
+      closeFontEmbedPopover();
+      closeWeightMenu();
     }
   }, true);
   document.addEventListener("pointerdown", (event) => {
@@ -24076,8 +24888,10 @@
     closePageTreeOverlayFromPointer(event);
     if (!event.target.closest?.(".color-picker")) closeColorPickers();
     if (!event.target.closest?.(".size-field")) closeSizeMenu();
+    if (!event.target.closest?.(".weight-field")) closeWeightMenu();
     if (!event.target.closest?.(".menu")) closeMenus();
     if (!event.target.closest?.("#content-width-popover")) closeContentWidthPopover();
+    if (!event.target.closest?.("#font-embed-popover, #menu-font-embedding")) closeFontEmbedPopover();
     if (!event.target.closest?.("#count-popover")) closeCountPopover();
     if (!event.target.closest?.("#license-popover")) closeLicensePopover();
   }, true);
@@ -24134,8 +24948,18 @@
       .catch(() => {});
   }
 
-  render();
-  updateSizeField(Number.parseInt(getComputedStyle(blocksEl.querySelector(".block-content") || blocksEl).fontSize, 10));
+  // 本文は、同梱の標準の書体が届いてから描く(Issue #387)。届く前に別の書体で描くと、届いたときに行が組み直されて動き、
+  // その間に測った位置(表の道具の帯・カーソルの位置など)がずれる。届かなくても 3 秒で描く(editorFontsReady)。
+  const firstRender = () => {
+    render();
+    updateSizeField(Number.parseInt(getComputedStyle(blocksEl.querySelector(".block-content") || blocksEl).fontSize, 10));
+  };
+  if (window.FontSubset) {
+    window.FontSubset.installEditorFonts();
+    window.FontSubset.editorFontsReady().then(firstRender);
+  } else {
+    firstRender();
+  }
   loadLocalFontsIfAllowed();
 
   function titleText() {

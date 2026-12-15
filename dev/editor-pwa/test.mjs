@@ -64,6 +64,10 @@ import chartSourceSuite from "./tests/suites/chartSourceSuite.mjs";
 import chartStyleSuite from "./tests/suites/chartStyleSuite.mjs";
 import chartTrendSuite from "./tests/suites/chartTrendSuite.mjs";
 import desktopAttachmentSuite from "./tests/suites/desktopAttachmentSuite.mjs";
+import recentFilesSuite from "./tests/suites/recentFilesSuite.mjs";
+import standardFontsSuite from "./tests/suites/standardFontsSuite.mjs";
+import pcFontsSuite from "./tests/suites/pcFontsSuite.mjs";
+import fontWeightSuite from "./tests/suites/fontWeightSuite.mjs";
 import desktopLinkSuite from "./tests/suites/desktopLinkSuite.mjs";
 import documentDropSuite from "./tests/suites/documentDropSuite.mjs";
 import tabsSuite from "./tests/suites/tabsSuite.mjs";
@@ -71,8 +75,18 @@ import pageBreakSuite from "./tests/suites/pageBreakSuite.mjs";
 import linkSuite from "./tests/suites/linkSuite.mjs";
 import mermaidSuite from "./tests/suites/mermaidSuite.mjs";
 import diagramSuite from "./tests/suites/diagramSuite.mjs";
+import diagramGroupSuite from "./tests/suites/diagramGroupSuite.mjs";
+import diagramSnapSuite from "./tests/suites/diagramSnapSuite.mjs";
+import diagramColorSuite from "./tests/suites/diagramColorSuite.mjs";
+import diagramDrawioSuite from "./tests/suites/diagramDrawioSuite.mjs";
+import diagramImageSuite from "./tests/suites/diagramImageSuite.mjs";
+import diagramImageEditSuite from "./tests/suites/diagramImageEditSuite.mjs";
+import diagramCalloutSuite from "./tests/suites/diagramCalloutSuite.mjs";
+import diagramTextSuite from "./tests/suites/diagramTextSuite.mjs";
 import headingPathSuite from "./tests/suites/headingPathSuite.mjs";
 import pageTreeWidthSuite from "./tests/suites/pageTreeWidthSuite.mjs";
+import paneResizeSuite from "./tests/suites/paneResizeSuite.mjs";
+import textPaintLayerSuite from "./tests/suites/textPaintLayerSuite.mjs";
 import chartAxisSuite from "./tests/suites/chartAxisSuite.mjs";
 import chartBarhSuite from "./tests/suites/chartBarhSuite.mjs";
 import chartPieSuite from "./tests/suites/chartPieSuite.mjs";
@@ -145,6 +159,8 @@ import tableFocusSuite from "./tests/suites/tableFocusSuite.mjs";
 import tableRowHeightSuite from "./tests/suites/tableRowHeightSuite.mjs";
 import tableKeepCellSuite from "./tests/suites/tableKeepCellSuite.mjs";
 import suggestSuite from "./tests/suites/suggestSuite.mjs";
+import commentsSuite from "./tests/suites/commentsSuite.mjs";
+import suggestModeSuite from "./tests/suites/suggestModeSuite.mjs";
 import suggestReviewSuite from "./tests/suites/suggestReviewSuite.mjs";
 import fileWatchSuite from "./tests/suites/fileWatchSuite.mjs";
 import saveFlowSuite from "./tests/suites/saveFlowSuite.mjs";
@@ -323,14 +339,28 @@ const SUITES = [
   chartNumberEdgeSuite,
   chartTrendSuite,
   desktopAttachmentSuite,
+  recentFilesSuite,
+  standardFontsSuite,
+  pcFontsSuite,
+  fontWeightSuite,
   desktopLinkSuite,
   documentDropSuite,
   tabsSuite,
   pageBreakSuite,
   mermaidSuite,
   diagramSuite,
+  diagramGroupSuite,
+  diagramSnapSuite,
+  diagramColorSuite,
+  diagramDrawioSuite,
+  diagramImageSuite,
+  diagramImageEditSuite,
+  diagramCalloutSuite,
+  diagramTextSuite,
   headingPathSuite,
   pageTreeWidthSuite,
+  paneResizeSuite,
+  textPaintLayerSuite,
   linkSuite,
   pageCrumbSuite,
   blockSelectSuite,
@@ -386,6 +416,8 @@ const SUITES = [
   tableRowHeightSuite,
   tableKeepCellSuite,
   suggestSuite,
+  commentsSuite,
+  suggestModeSuite,
   suggestReviewSuite,
   fileWatchSuite,
   saveFlowSuite,

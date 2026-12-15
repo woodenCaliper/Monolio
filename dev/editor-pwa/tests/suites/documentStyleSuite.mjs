@@ -2,7 +2,7 @@
 // Copyright (C) woodenCaliper
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { PORT } from "../lib.mjs";
+import { PORT, stagedAssetList } from "../lib.mjs";
 
 // ---- 本文の見た目の正は1つ(Issue #201) ----
 // 保存HTMLの CSS は document-format.js の中の文字列として、エディタの style.css とは別に手で書かれ、「エディタと同じ」の
@@ -40,7 +40,7 @@ export default async function documentStyleSuite({ context }) {
     const text = (path) => readFile(resolve(path), "utf8");
     const [styleCss, appJs, formatJs, indexHtml, worker, stage] = await Promise.all([
       text("editor-pwa/style.css"), text("editor-pwa/app.js"), text("editor-pwa/document-format.js"),
-      text("editor-pwa/index.html"), text("editor-pwa/service-worker.js"), text("src-tauri/stage-frontend.mjs"),
+      text("editor-pwa/index.html"), text("editor-pwa/service-worker.js"), stagedAssetList(),
     ]);
 
     const page = await fresh.evaluate(() => {

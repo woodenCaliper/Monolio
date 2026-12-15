@@ -18,7 +18,7 @@
 | 空ブロックで `Backspace` を押してもブロックが消えず前へ移動しない | `staleModelBackspaceRemovesBlock` `tableCellBackspaceKeepsBlock` `tableCellBackspaceKeepsText` |
 | ダブルクリック・トリプルクリックの選択がおかしい | `doubleClickSelectsWord` `tripleClickSelectsBlock` `doubleClickSelectionCanBeTyped` `multiClickKeepsBlocksEditable` |
 | 選択中のテキストをクリックしても選択が解除されない（最下ブロック） | `clickAfterTripleClickClearsSelection` `clickOnSelectionInLastBlockClears` |
-| フォント一覧がOSの認識より少ない | `installedFontsAppearInPicker` `listingInstalledFontsEmbedsNothing` `applyingInstalledFontEmbedsIt` |
+| フォント一覧がOSの認識より少ない | `installedFontsAppearInPicker` `listingInstalledFontsEmbedsNothing` `applyingPcFontAddsItToDocument` |
 | `Default` 表示だけでは今の書体が分からない | `defaultFontOptionShowsFontName` `defaultFontOptionFitsSelect` |
 | フォントを変えて書いても `Default` に戻される | `pendingFontShownBeforeTyping` `caretFontReachesTypedText` `caretFontKeepsSelectLabel` `noSentinelFontLeaks` |
 | フォントを変えるとカーソルより前の文字まで変わる | `caretFontLeavesEarlierTextAlone` |
@@ -206,9 +206,15 @@
 | トグル | [editing.md](./docs/checklist/editing.md) |
 | テーブル | [tables-charts.md](./docs/checklist/tables-charts.md) |
 | 提案(v240。形式 0.8.14) | [features.md](./docs/checklist/features.md) |
+| コメント(v368。保存形式 2.5。Issue #185) | [features.md](./docs/checklist/features.md) |
+| 提案モード(v369) | [features.md](./docs/checklist/features.md) |
+| 画像を図として編集する(v424。保存形式 2.6) | [features.md](./docs/checklist/features.md) |
 | 文書チェック(v289。Issue #236) | [features.md](./docs/checklist/features.md) |
 | ライセンス表記(v290。Issue #234) | [platform.md](./docs/checklist/platform.md) |
 | 保存形式の境目と往復(v302。保存形式 2.0 の PR1。HANDOVER §4.58) | [format-files.md](./docs/checklist/format-files.md) |
+| 標準の書体(Noto を同梱し、保存 HTML には使っている字だけ。v431) | [format-files.md](./docs/checklist/format-files.md) |
+| PC の書体(保存 HTML には使っている字だけ。丸ごとの設定・無い PC での注意。v432) | [format-files.md](./docs/checklist/format-files.md) |
+| 文字の太さ(W1〜W9。v433) | [format-files.md](./docs/checklist/format-files.md) |
 | 保存形式 2.0 の変換の網羅(v311。HANDOVER §4.67) | [format-files.md](./docs/checklist/format-files.md) |
 | 保存→開き直しの往復の性質テスト(ランダムな文書。v339。Issue #330) | [format-files.md](./docs/checklist/format-files.md) |
 | 保存形式 2.0 への切り替え(v305。PR4。HANDOVER §4.61) | [format-files.md](./docs/checklist/format-files.md) |
@@ -231,6 +237,7 @@
 | グラフ設定GUI(右ペイン) | [tables-charts.md](./docs/checklist/tables-charts.md) |
 | PWA | [platform.md](./docs/checklist/platform.md) |
 | デスクトップ版(exe) | [platform.md](./docs/checklist/platform.md) |
+| 文字を描く層(Linux のデスクトップ版で文字が太く見えない。Issue #384) | [platform.md](./docs/checklist/platform.md) |
 | テストの待ち方(Issue #229 の第1段) | [platform.md](./docs/checklist/platform.md) |
 | コード全体のレビューの直し(v279。#198・#204・#205・#206) | [platform.md](./docs/checklist/platform.md) |
 | コード全体のレビュー(2回目)の直し(v282。#212〜#228) | [platform.md](./docs/checklist/platform.md) |
@@ -242,7 +249,7 @@
 | 操作ガイドをアプリの中で読む(v342) | [features.md](./docs/checklist/features.md) |
 | グラフの編集の流れ(v343。設定のペイン・表の無いグラフ) | [tables-charts.md](./docs/checklist/tables-charts.md) |
 | 3D のメッシュ(STL・3MF・GLB。回す・断面。保存HTMLでも。v344) | [features.md](./docs/checklist/features.md) |
-| 作図(図形・文字・線。編集画面・線の追従・Alt で吸い付きを切る。v350) | [features.md](./docs/checklist/features.md) |
+| 作図(図形・文字・線。編集画面・線の追従・Alt で吸い付きを切る・グループ・線の端の吸い付き・色・draw.io から貼る・画像。v350・v361・v362・v363・v367) | [features.md](./docs/checklist/features.md) |
 
 ## テスト無しで入れた変更(速いモードの負債)
 

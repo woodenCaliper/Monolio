@@ -134,8 +134,8 @@ export default async function appearanceSuite({ context }) {
     const serifDoc = await docCopy();
     evidence.style = { before, serif, settings: serifDoc.settings };
     result.styleSerifFromViewMenu = JSON.stringify(serifDoc.settings) === JSON.stringify({ fontStyle: "serif" })
-      && /Mincho/.test(serif.para) && /Mincho/.test(serif.heading) && /Mincho/.test(serif.title) && !/Mincho/.test(before.para)
-      && /monospace/.test(serif.code) && /^ui-monospace/.test(serif.embed)
+      && /^"Noto Serif JP"/.test(serif.para) && /^"Noto Serif JP"/.test(serif.heading) && /^"Noto Serif JP"/.test(serif.title) && !/Serif/.test(before.para)
+      && /monospace/.test(serif.code) && /^"Noto Sans Mono CJK JP"/.test(serif.embed)
       && serif.checked.join() === "serif";
     await undo();
     const undone = await fontsNow();
@@ -165,7 +165,7 @@ export default async function appearanceSuite({ context }) {
     evidence.styleSaved = { manifest: styleManifest.settings, savedFonts };
     result.styleSavedToFileAndHtml = JSON.stringify(styleManifest.settings) === JSON.stringify({ fontStyle: "mono", smallText: true })
       && savedFonts.para === small.para && savedFonts.paraSize === "13.125px" && savedFonts.heading === "26.25px" && savedFonts.title === small.titleSize
-      && /^ui-monospace/.test(savedFonts.embed) && /monospace/.test(savedFonts.code);
+      && /^"Noto Sans Mono CJK JP"/.test(savedFonts.embed) && /monospace/.test(savedFonts.code);
     await fresh.keyboard.press("Control+p");
     await fresh.waitForFunction(() => (window.__printCalls || []).length >= 1, null, { timeout: 5000 }).catch(() => {});
     const printed = (await fresh.evaluate(() => window.__printCalls || []))[0];
@@ -181,7 +181,7 @@ export default async function appearanceSuite({ context }) {
     evidence.openSettings = { badSettings, goodSettings };
     result.styleSettingsSanitizedOnOpen = badSettings === undefined && badFonts.para === before.para && badFonts.paraSize === "15px"
       && JSON.stringify(goodSettings) === JSON.stringify({ headingNumbers: true, fontStyle: "serif" }) && /Mincho/.test(goodFonts.para)
-      && goodFonts.fontButton !== "Sans-serif (環境標準)";
+      && goodFonts.fontButton !== "Sans-serif (Noto Sans JP)";
 
     const parityLiteral = { title: "Parity", fonts: [], attachments: [], settings: { fontStyle: "serif", smallText: true }, pages: [
       { id: "LP1", title: "Parity", blocks: PARITY_BLOCKS },
